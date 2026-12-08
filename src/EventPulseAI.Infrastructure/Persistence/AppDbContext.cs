@@ -1,18 +1,19 @@
 ﻿using EventPulseAI.Application.Common.Interfaces;
 using EventPulseAI.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Pgvector;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace EventPulseAI.Infrastructure.Persistence
 {
-    public class AppDbContext : DbContext, IAppDbContext
+    public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IAppDbContext
     {
-        public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
-
         public DbSet<Organizer> Organizers => Set<Organizer>();
         public DbSet<Venue> Venues => Set<Venue>();
         public DbSet<Event> Events => Set<Event>();
@@ -24,8 +25,13 @@ namespace EventPulseAI.Infrastructure.Persistence
         {
             base.OnModelCreating(modelBuilder);
 
-            // Enable pgvector extension in Neon PostgreSQL
-            modelBuilder.HasPostgresExtension("vector");
+            bool isNpgsql = Database.IsNpgsql();
+
+            if (isNpgsql)
+            {
+                // Enable pgvector extension in Neon PostgreSQL
+                modelBuilder.HasPostgresExtension("vector");
+            }
 
             // Organizer Configuration
             modelBuilder.Entity<Organizer>(entity =>
@@ -36,12 +42,17 @@ namespace EventPulseAI.Infrastructure.Persistence
                 entity.Property(o => o.ContactEmail).HasMaxLength(200).IsRequired();
             });
 
-            // Venue Configuration (with JSONB seat layout)
+            // Venue Configuration (with JSONB seat layout on PostgreSQL)
             modelBuilder.Entity<Venue>(entity =>
             {
                 entity.HasKey(v => v.Id);
                 entity.Property(v => v.Name).HasMaxLength(200).IsRequired();
-                entity.Property(v => v.SeatLayoutJson).HasColumnType("jsonb");
+
+                if (isNpgsql)
+                {
+                    entity.Property(v => v.SeatLayoutJson).HasColumnType("jsonb");
+                }
+
                 entity.HasOne(v => v.Organizer)
                       .WithMany(o => o.Venues)
                       .HasForeignKey(v => v.OrganizerId)
@@ -54,12 +65,26 @@ namespace EventPulseAI.Infrastructure.Persistence
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Title).HasMaxLength(250).IsRequired();
                 entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
-                entity.Property(e => e.SearchEmbedding).HasColumnType("vector(768)");
 
-                // HNSW index for fast semantic vector search
-                entity.HasIndex(e => e.SearchEmbedding)
-                      .HasMethod("hnsw")
-                      .HasOperators("vector_cosine_ops");
+                if (isNpgsql)
+                {
+                    entity.Property(e => e.SearchEmbedding).HasColumnType("vector(768)");
+
+                    // HNSW index for fast semantic vector search in PostgreSQL
+                    entity.HasIndex(e => e.SearchEmbedding)
+                          .HasMethod("hnsw")
+                          .HasOperators("vector_cosine_ops");
+                }
+                else
+                {
+                    // Convert Vector directly to a JSON string for EF Core 9 InMemory tests
+                    var vectorConverter = new ValueConverter<Vector?, string?>(
+                        v => v == null ? null : JsonSerializer.Serialize(v.ToArray(), (JsonSerializerOptions?)null),
+                        v => v == null ? null : new Vector(JsonSerializer.Deserialize<float[]>(v, (JsonSerializerOptions?)null)!));
+
+                    entity.Property(e => e.SearchEmbedding)
+                          .HasConversion(vectorConverter);
+                }
 
                 entity.HasOne(e => e.Organizer)
                       .WithMany(o => o.Events)
@@ -78,7 +103,12 @@ namespace EventPulseAI.Infrastructure.Persistence
                 entity.HasKey(s => s.Id);
                 entity.Property(s => s.Price).HasPrecision(18, 2);
                 entity.Property(s => s.Currency).HasMaxLength(3);
-                entity.Property(s => s.RowVersion).IsRowVersion(); // Maps to Postgres xmin system column
+
+                if (isNpgsql)
+                {
+                    // Maps to PostgreSQL system column 'xmin'
+                    entity.Property(s => s.RowVersion).IsRowVersion();
+                }
 
                 // Prevent duplicate seat labels within the same event
                 entity.HasIndex(s => new { s.EventId, s.Section, s.Row, s.Number }).IsUnique();
@@ -122,5 +152,4 @@ namespace EventPulseAI.Infrastructure.Persistence
             });
         }
     }
-
 }
