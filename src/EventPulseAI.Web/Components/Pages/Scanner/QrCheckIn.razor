@@ -1,0 +1,88 @@
+﻿@page "/scanner"
+@attribute [Authorize(Roles = "ScannerStaff,Organizer,PlatformAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using MudBlazor
+@inject EventPulseApiClient ApiClient
+
+<PageTitle>Door Check-In Scanner — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8 mb-12">
+    <MudPaper Elevation="3" Class="pa-6 rounded-xl">
+        <div class="d-flex align-center mb-4">
+            <MudIcon Icon="@Icons.Material.Filled.QrCodeScanner" Size="Size.Large" Color="Color.Primary" Class="mr-3" />
+            <div>
+                <MudText Typo="Typo.h5" Style="font-weight: 700;">Gate Entry Scanner</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Scan with a handheld USB/Bluetooth QR reader or paste the ticket's QR token below.
+                </MudText>
+            </div>
+        </div>
+
+        <MudTextField @bind-Value="_qrInput"
+                      Label="QR Token Payload (ticketId:eventId:hmac)"
+                      Variant="Variant.Outlined"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.QrCode2"
+                      OnKeyDown="HandleKeyDown"
+                      Class="mb-4" />
+
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Size="Size.Large"
+                   FullWidth="true"
+                   Disabled="@(_isScanning || string.IsNullOrWhiteSpace(_qrInput))"
+                   OnClick="ValidateTicketAsync">
+            @(_isScanning ? "Verifying Cryptographic Signature..." : "Validate & Check In")
+        </MudButton>
+
+        @if (_lastResult is not null)
+        {
+            <MudAlert Severity="@(_lastResult.IsValid? Severity.Success: Severity.Error)"
+                      Variant="Variant.Filled"
+                      Class="mt-6 pa-4 rounded-lg">
+                <MudText Typo="Typo.h6" Style="font-weight: 700;">@_lastResult.Message</MudText>
+                @if (!string.IsNullOrEmpty(_lastResult.AttendeeName))
+                {
+                    <MudText Typo="Typo.body1" Class="mt-2"><strong>Attendee:</strong> @_lastResult.AttendeeName</MudText>
+                    <MudText Typo="Typo.body2"><strong>Event:</strong> @_lastResult.EventTitle</MudText>
+                    <MudText Typo="Typo.body2"><strong>Seat:</strong> @_lastResult.SeatLabel</MudText>
+                }
+            </MudAlert>
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private string _qrInput = string.Empty;
+    private bool _isScanning;
+    private ScanResponse? _lastResult;
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await ValidateTicketAsync();
+    }
+
+    private async Task ValidateTicketAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_qrInput)) return;
+
+        _isScanning = true;
+        try
+        {
+            var resp = await ApiClient.PostAsync("/api/checkin/scan", new { QrPayload = _qrInput });
+            if (resp.IsSuccessStatusCode)
+            {
+                _lastResult = await resp.Content.ReadFromJsonAsync<ScanResponse>();
+                _qrInput = string.Empty; // Ready for next attendee
+            }
+        }
+        finally
+        {
+            _isScanning = false;
+        }
+    }
+
+    private record ScanResponse(
+        bool IsValid, string Message, string? AttendeeName,
+        string? EventTitle, string? SeatLabel, DateTime? CheckedInAtUtc);
+}

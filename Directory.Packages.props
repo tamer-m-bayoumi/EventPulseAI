@@ -1,0 +1,56 @@
+<Project>
+	<PropertyGroup>
+		<!-- Enable Central Package Management -->
+		<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- .NET 9 Framework & EF Core Packages (Strictly pinned to 9.0.*) -->
+		<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="9.0.23" />
+		<PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="9.10.0" />
+
+		<!-- PostgreSQL & Vector Search -->
+		<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
+		<PackageVersion Include="Pgvector" Version="0.3.2" />
+		<PackageVersion Include="Pgvector.EntityFrameworkCore" Version="0.3.0" />
+
+		<!-- CQRS & Validation -->
+		<PackageVersion Include="MediatR" Version="12.5.0" />
+		<PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />
+
+		<!-- Caching & Messaging -->
+		<PackageVersion Include="StackExchange.Redis" Version="2.8.31" />
+		<PackageVersion Include="MassTransit" Version="8.4.0" />
+
+		<!-- AI & Semantic Kernel -->
+		<PackageVersion Include="Microsoft.SemanticKernel" Version="1.45.0" />
+		<PackageVersion Include="Microsoft.SemanticKernel.Connectors.Google" Version="1.45.0-alpha" />
+
+		<!-- Third-Party Integrations (Stripe, Auth0, Cloudinary, Resend, Twilio) -->
+		<PackageVersion Include="Stripe.net" Version="48.0.0" />
+		<PackageVersion Include="Auth0.AspNetCore.Authentication" Version="1.4.1" />
+		<PackageVersion Include="CloudinaryDotNet" Version="1.27.5" />
+		<PackageVersion Include="Resend" Version="0.1.2" />
+		<PackageVersion Include="Twilio" Version="7.10.0" />
+
+		<!-- PDF, QR Codes & API UI -->
+		<PackageVersion Include="QRCoder" Version="1.6.0" />
+		<PackageVersion Include="QuestPDF" Version="2025.4.0" />
+		<PackageVersion Include="Scalar.AspNetCore" Version="2.1.13" />
+		<PackageVersion Include="Serilog.AspNetCore" Version="9.0.0" />
+
+		<!-- Blazor UI -->
+		<PackageVersion Include="MudBlazor" Version="8.5.1" />
+
+		<!-- Testing -->
+		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+		<PackageVersion Include="xunit" Version="2.9.3" />
+		<PackageVersion Include="xunit.runner.visualstudio" Version="3.0.2" />
+		<PackageVersion Include="coverlet.collector" Version="6.0.4" />
+	</ItemGroup>
+</Project>

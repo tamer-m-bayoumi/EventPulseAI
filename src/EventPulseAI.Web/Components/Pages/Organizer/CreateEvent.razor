@@ -1,0 +1,303 @@
+﻿@page "/organizer/events/create"
+@attribute [Authorize(Roles = "Organizer,PlatformAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using MudBlazor
+@inject Services.EventPulseApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>Create Event — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-6 mb-12">
+    <MudText Typo="Typo.h4" GutterBottom="true" Style="font-weight: 700;">
+        Publish a New Event
+    </MudText>
+    <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mb-6">
+        Your event will automatically be indexed with Google Gemini AI for natural-language discovery.
+    </MudText>
+
+    @* Quick Inline Venue Creator if Organizer has no venues yet *@
+    <MudPaper Elevation="2" Class="pa-6 mb-6 rounded-lg">
+        <MudText Typo="Typo.h6" GutterBottom="true">1. Select or Add a Venue</MudText>
+
+        @if (_venues.Count > 0)
+        {
+            <MudSelect T="Guid" Label="Choose Venue" @bind-Value="_selectedVenueId" Variant="Variant.Outlined" Class="mb-4">
+                @foreach (var v in _venues)
+                {
+                    <MudSelectItem Value="@v.Id">@v.Name (@v.City — Cap: @v.TotalCapacity)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        <MudExpansionPanels Elevation="0">
+            <MudExpansionPanel Text="+ Create New Venue" IsInitiallyExpanded="@(_venues.Count == 0)">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_venueName" Label="Venue Name (e.g., Dubai Opera)" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_venueCity" Label="City" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_venueAddress" Label="Street Address" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3">
+                        <MudTextField @bind-Value="_venueCountry" Label="Country" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3">
+                        <MudNumericField @bind-Value="_venueCapacity" Label="Capacity" Min="10" Max="50000" Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="CreateVenueAsync">
+                            Save Venue
+                        </MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+    </MudPaper>
+
+    @* Event Details Form *@
+
+    <MudPaper Outlined="true" Class="pa-4 mb-4 rounded-lg" Style="background-color: #F8FAFC;">
+        <MudText Typo="Typo.subtitle2" Color="Color.Primary" GutterBottom="true">
+            ✨ AI Event Co-Pilot (Auto-Write Copy & Pricing)
+        </MudText>
+        <div class="d-flex gap-2">
+            <MudTextField @bind-Value="_aiPrompt"
+                          Placeholder="e.g., Full-day .NET 9 & AI architecture workshop for developers"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense" />
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Secondary"
+                       Disabled="@(_isGeneratingAi || string.IsNullOrWhiteSpace(_aiPrompt))"
+                       OnClick="RunAiCopilotAsync">
+                @(_isGeneratingAi ? "Thinking..." : "Generate")
+            </MudButton>
+        </div>
+    </MudPaper>
+
+    <MudPaper Elevation="2" Class="pa-6 rounded-lg">
+        <MudText Typo="Typo.h6" GutterBottom="true">2. Event Details & Pricing</MudText>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="8">
+                <MudTextField @bind-Value="_title" Label="Event Title" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" Label="Category" @bind-Value="_category" Variant="Variant.Outlined">
+                    <MudSelectItem Value="@("Conference")">Conference</MudSelectItem>
+                    <MudSelectItem Value="@("Music")">Music</MudSelectItem>
+                    <MudSelectItem Value="@("Workshop")">Workshop</MudSelectItem>
+                    <MudSelectItem Value="@("Sports")">Sports</MudSelectItem>
+                    <MudSelectItem Value="@("Networking")">Networking</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_description"
+                              Label="Event Description (Used by Gemini AI for semantic search)"
+                              Lines="4"
+                              Variant="Variant.Outlined"
+                              Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker Label="Start Date" @bind-Date="_startDate" MinDate="DateTime.Today" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTimePicker Label="Start Time" @bind-Time="_startTime" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudDatePicker Label="End Date" @bind-Date="_endDate" MinDate="@(_startDate ?? DateTime.Today)" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTimePicker Label="End Time" @bind-Time="_endTime" Variant="Variant.Outlined" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField @bind-Value="_basePrice" Label="Standard Ticket Price (AED)" Min="0" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudFileUpload T="IBrowserFile" FilesChanged="UploadBannerFileAsync" Accept=".jpg,.jpeg,.png,.webp">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Secondary"
+                                   StartIcon="@Icons.Material.Filled.CloudUpload">
+                            Upload Event Banner (JPG/PNG, Max 5MB)
+                        </MudButton>
+                    </ActivatorContent>
+                </MudFileUpload>
+
+                @if (!string.IsNullOrEmpty(_bannerUrl))
+                {
+                    <MudImage Src="@_bannerUrl" Height="160" ObjectFit="ObjectFit.Cover" Class="mt-3 rounded-lg" />
+                }
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           Disabled="@(_isSubmitting || _selectedVenueId == Guid.Empty)"
+                           OnClick="PublishEventAsync"
+                           StartIcon="@Icons.Material.Filled.AutoAwesome">
+                    @(_isSubmitting ? "Generating AI Embeddings & Publishing..." : "Publish Event")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private List<VenueItem> _venues = new();
+    private Guid _selectedVenueId;
+    private bool _isSubmitting;
+
+    // Venue fields
+    private string _venueName = string.Empty;
+    private string _venueCity = "Dubai";
+    private string _venueAddress = "Downtown";
+    private string _venueCountry = "UAE";
+    private int _venueCapacity = 100;
+
+    // Event fields
+    private string _title = string.Empty;
+    private string _category = "Conference";
+    private string _description = string.Empty;
+    private DateTime? _startDate = DateTime.Today.AddDays(14);
+    private TimeSpan? _startTime = new TimeSpan(18, 0, 0); // 6:00 PM
+    private DateTime? _endDate = DateTime.Today.AddDays(14);
+    private TimeSpan? _endTime = new TimeSpan(21, 0, 0);   // 9:00 PM
+    private decimal _basePrice = 150m;
+    private string? _bannerUrl;
+
+    // AI Copilot fields
+    private string _aiPrompt = string.Empty;
+    private bool _isGeneratingAi;
+
+    protected override async Task OnInitializedAsync() => await LoadVenuesAsync();
+
+    private async Task LoadVenuesAsync()
+    {
+        _venues = await ApiClient.GetAsync<List<VenueItem>>("/api/organizer/venues") ?? new();
+        if (_venues.Count > 0 && _selectedVenueId == Guid.Empty)
+            _selectedVenueId = _venues[0].Id;
+    }
+
+    private async Task CreateVenueAsync()
+    {
+        var resp = await ApiClient.PostAsync("/api/organizer/venues", new
+        {
+            Name = _venueName,
+            Address = _venueAddress,
+            City = _venueCity,
+            Country = _venueCountry,
+            TotalCapacity = _venueCapacity
+        });
+
+        if (resp.IsSuccessStatusCode)
+        {
+            Snackbar.Add("Venue saved!", Severity.Success);
+            _venueName = string.Empty;
+            await LoadVenuesAsync();
+        }
+        else
+        {
+            Snackbar.Add("Failed to save venue. Ensure you have the Organizer role in Auth0.", Severity.Error);
+        }
+    }
+
+    private async Task UploadBannerFileAsync(IBrowserFile file)
+    {
+        await using var stream = file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024);
+        var url = await ApiClient.UploadBannerAsync(stream, file.Name, file.ContentType);
+        if (!string.IsNullOrEmpty(url))
+        {
+            _bannerUrl = url;
+            Snackbar.Add("Banner uploaded to Cloudinary!", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add("Banner upload failed.", Severity.Error);
+        }
+    }
+
+    private async Task PublishEventAsync()
+    {
+        var startLocal = (_startDate ?? DateTime.Today.AddDays(7)).Date + (_startTime ?? TimeSpan.Zero);
+        var endLocal = (_endDate ?? startLocal.Date).Date + (_endTime ?? TimeSpan.FromHours(2));
+
+        if (endLocal <= startLocal)
+        {
+            Snackbar.Add("End Date & Time must be after Start Date & Time.", Severity.Warning);
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            var resp = await ApiClient.PostAsync("/api/organizer/events", new
+            {
+                VenueId = _selectedVenueId,
+                Title = _title,
+                Description = _description,
+                Category = _category,
+                BannerUrl = _bannerUrl,
+                StartTimeUtc = startLocal.ToUniversalTime(),
+                EndTimeUtc = endLocal.ToUniversalTime(),
+                BaseTicketPrice = _basePrice,
+                Currency = "AED"
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Event published and indexed with Gemini AI!", Severity.Success);
+                Nav.NavigateTo("/");
+            }
+            else
+            {
+                Snackbar.Add("Error publishing event.", Severity.Error);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task RunAiCopilotAsync()
+    {
+        _isGeneratingAi = true;
+        try
+        {
+            var resp = await ApiClient.PostAsync("/api/organizer/ai-copilot", new
+            {
+                RoughIdea = _aiPrompt,
+                Category = _category,
+                City = _venueCity,
+                VenueCapacity = _venueCapacity
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var suggestion = await resp.Content.ReadFromJsonAsync<CopilotResponse>();
+                if (suggestion is not null)
+                {
+                    _title = suggestion.SuggestedTitle;
+                    _description = suggestion.SuggestedDescription;
+                    _basePrice = suggestion.RecommendedStandardPrice;
+                    Snackbar.Add($"AI Suggestion applied! {suggestion.PricingRationale}", Severity.Info);
+                }
+            }
+        }
+        finally
+        {
+            _isGeneratingAi = false;
+        }
+    }
+
+    private record CopilotResponse(
+        string SuggestedTitle, string SuggestedDescription,
+        decimal RecommendedStandardPrice, string PricingRationale);
+
+    public record VenueItem(Guid Id, string Name, string City, int TotalCapacity);
+}

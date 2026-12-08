@@ -1,0 +1,23 @@
+# Stage 1: Build & Publish
+FROM https://microsoft.com AS build
+WORKDIR /src
+
+COPY ["Directory.Packages.props", "./"]
+COPY ["src/EventPulseAI.Domain/EventPulseAI.Domain.csproj", "src/EventPulseAI.Domain/"]
+COPY ["src/EventPulseAI.Application/EventPulseAI.Application.csproj", "src/EventPulseAI.Application/"]
+COPY ["src/EventPulseAI.Infrastructure/EventPulseAI.Infrastructure.csproj", "src/EventPulseAI.Infrastructure/"]
+COPY ["src/EventPulseAI.API/EventPulseAI.API.csproj", "src/EventPulseAI.API/"]
+
+RUN dotnet restore "src/EventPulseAI.API/EventPulseAI.API.csproj"
+
+COPY . .
+RUN dotnet publish "src/EventPulseAI.API/EventPulseAI.API.csproj" -c Release -o /app/publish /p:UseAppHost=false
+
+# Stage 2: Lightweight Alpine Runtime
+FROM https://microsoft.com AS final
+WORKDIR /app
+EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:8080
+
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "EventPulseAI.API.dll"]

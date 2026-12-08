@@ -1,0 +1,126 @@
+﻿using EventPulseAI.Application.Common.Interfaces;
+using EventPulseAI.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace EventPulseAI.Infrastructure.Persistence
+{
+    public class AppDbContext : DbContext, IAppDbContext
+    {
+        public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+        public DbSet<Organizer> Organizers => Set<Organizer>();
+        public DbSet<Venue> Venues => Set<Venue>();
+        public DbSet<Event> Events => Set<Event>();
+        public DbSet<Seat> Seats => Set<Seat>();
+        public DbSet<Booking> Bookings => Set<Booking>();
+        public DbSet<Ticket> Tickets => Set<Ticket>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            // Enable pgvector extension in Neon PostgreSQL
+            modelBuilder.HasPostgresExtension("vector");
+
+            // Organizer Configuration
+            modelBuilder.Entity<Organizer>(entity =>
+            {
+                entity.HasKey(o => o.Id);
+                entity.HasIndex(o => o.Auth0UserId).IsUnique();
+                entity.Property(o => o.BusinessName).HasMaxLength(200).IsRequired();
+                entity.Property(o => o.ContactEmail).HasMaxLength(200).IsRequired();
+            });
+
+            // Venue Configuration (with JSONB seat layout)
+            modelBuilder.Entity<Venue>(entity =>
+            {
+                entity.HasKey(v => v.Id);
+                entity.Property(v => v.Name).HasMaxLength(200).IsRequired();
+                entity.Property(v => v.SeatLayoutJson).HasColumnType("jsonb");
+                entity.HasOne(v => v.Organizer)
+                      .WithMany(o => o.Venues)
+                      .HasForeignKey(v => v.OrganizerId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // Event Configuration (with 768-dim Gemini Vector Embedding)
+            modelBuilder.Entity<Event>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Title).HasMaxLength(250).IsRequired();
+                entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
+                entity.Property(e => e.SearchEmbedding).HasColumnType("vector(768)");
+
+                // HNSW index for fast semantic vector search
+                entity.HasIndex(e => e.SearchEmbedding)
+                      .HasMethod("hnsw")
+                      .HasOperators("vector_cosine_ops");
+
+                entity.HasOne(e => e.Organizer)
+                      .WithMany(o => o.Events)
+                      .HasForeignKey(e => e.OrganizerId)
+                      .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(e => e.Venue)
+                      .WithMany(v => v.Events)
+                      .HasForeignKey(e => e.VenueId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // Seat Configuration (with PostgreSQL xmin Concurrency Token)
+            modelBuilder.Entity<Seat>(entity =>
+            {
+                entity.HasKey(s => s.Id);
+                entity.Property(s => s.Price).HasPrecision(18, 2);
+                entity.Property(s => s.Currency).HasMaxLength(3);
+                entity.Property(s => s.RowVersion).IsRowVersion(); // Maps to Postgres xmin system column
+
+                // Prevent duplicate seat labels within the same event
+                entity.HasIndex(s => new { s.EventId, s.Section, s.Row, s.Number }).IsUnique();
+
+                entity.HasOne(s => s.Event)
+                      .WithMany(e => e.Seats)
+                      .HasForeignKey(s => s.EventId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // Booking Configuration
+            modelBuilder.Entity<Booking>(entity =>
+            {
+                entity.HasKey(b => b.Id);
+                entity.Property(b => b.TotalAmount).HasPrecision(18, 2);
+                entity.Property(b => b.PlatformFeeAmount).HasPrecision(18, 2);
+                entity.HasIndex(b => b.StripePaymentIntentId);
+                entity.HasIndex(b => b.AttendeeAuth0Id);
+
+                entity.HasOne(b => b.Event)
+                      .WithMany(e => e.Bookings)
+                      .HasForeignKey(b => b.EventId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // Ticket Configuration
+            modelBuilder.Entity<Ticket>(entity =>
+            {
+                entity.HasKey(t => t.Id);
+                entity.HasIndex(t => t.QrCodePayload).IsUnique();
+
+                entity.HasOne(t => t.Booking)
+                      .WithMany(b => b.Tickets)
+                      .HasForeignKey(t => t.BookingId)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(t => t.Seat)
+                      .WithMany()
+                      .HasForeignKey(t => t.SeatId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
+        }
+    }
+
+}

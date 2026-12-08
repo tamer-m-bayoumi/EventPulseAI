@@ -1,0 +1,193 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@inject Services.EventPulseApiClient ApiClient
+@inject NavigationManager Nav
+
+<PageTitle>EventPulse AI — Discover & Book Live Events</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6 mb-12">
+
+    @* 1. HERO & AI SEMANTIC SEARCH SECTION *@
+    <MudPaper Elevation="3" Class="pa-8 mb-8 rounded-xl" Style="background: linear-gradient(135deg, #1E1B4B 0%, #312E81 100%); color: white;">
+        <MudText Typo="Typo.h3" GutterBottom="true" Style="font-weight: 700;">
+            Discover Live Events with AI
+        </MudText>
+        <MudText Typo="Typo.subtitle1" Class="mb-6" Style="opacity: 0.9;">
+            Search naturally—try "AI & .NET developer conferences this month" or "weekend concerts near Dubai".
+        </MudText>
+
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="9">
+                <MudTextField @bind-Value="_searchQuery"
+                              Placeholder="Describe the event you're looking for..."
+                              Variant="Variant.Filled"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.AutoAwesome"
+                              Style="background-color: white; border-radius: 8px;"
+                              OnKeyDown="HandleSearchKeyDown" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Secondary"
+                           Size="Size.Large"
+                           FullWidth="true"
+                           OnClick="SearchEventsAsync"
+                           StartIcon="@Icons.Material.Filled.Search"
+                           Style="height: 56px; font-weight: 600;">
+                    AI Search
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+
+        @* Quick Category Chips *@
+        <div class="d-flex flex-wrap gap-2 mt-4">
+            @foreach (var category in _categories)
+            {
+                <MudChip T="string"
+                         Color="@(_selectedCategory == category ? Color.Secondary : Color.Default)"
+                         Variant="Variant.Filled"
+                         OnClick="@(() => FilterByCategoryAsync(category))">
+                    @category
+                </MudChip>
+            }
+        </div>
+    </MudPaper>
+
+    @* 2. SECTION HEADER & ROLE-BASED QUICK CTA *@
+    <div class="d-flex justify-space-between align-center mb-4">
+        <MudText Typo="Typo.h5" Style="font-weight: 600;">
+            @(string.IsNullOrWhiteSpace(_searchQuery) ? "Upcoming Events" : $"AI Matches for \"{_searchQuery}\"")
+        </MudText>
+
+        <AuthorizeView Roles="Organizer,PlatformAdmin">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Href="/organizer/events/create">
+                Host an Event
+            </MudButton>
+        </AuthorizeView>
+    </div>
+
+    @* 3. EVENTS GRID *@
+    @if (_isLoading)
+    {
+        <MudGrid>
+            @for (int i = 0; i < 3; i++)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="rounded-lg mb-2" />
+                    <MudSkeleton Width="60%" />
+                    <MudSkeleton Width="80%" />
+                </MudItem>
+            }
+        </MudGrid>
+    }
+    else if (_events.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="my-6">
+            No published events found yet. Log in as an <strong>Organizer</strong> to create your first event!
+        </MudAlert>
+    }
+    else
+    {
+        <MudGrid Spacing="4">
+            @foreach (var ev in _events)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <MudCard Elevation="2" Class="rounded-lg h-100 d-flex flex-column">
+                        <MudCardMedia Image="@(string.IsNullOrEmpty(ev.BannerUrl) ? "https://placehold.co" : ev.BannerUrl)"
+                                      Height="190" />
+                        <MudCardContent Class="flex-grow-1">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Class="mb-2">
+                                @ev.Category
+                            </MudChip>
+                            <MudText Typo="Typo.h6" GutterBottom="true">@ev.Title</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
+                                <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" Class="mr-1" />
+                                @ev.StartTimeUtc.ToLocalTime().ToString("MMM dd, yyyy • h:mm tt")
+                            </MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                <MudIcon Icon="@Icons.Material.Filled.LocationOn" Size="Size.Small" Class="mr-1" />
+                                @ev.VenueName, @ev.City
+                            </MudText>
+                        </MudCardContent>
+                        <MudCardActions Class="pa-4 pt-0 d-flex justify-space-between align-center">
+                            <MudText Typo="Typo.subtitle1" Color="Color.Primary" Style="font-weight: 700;">
+                                From @ev.StartingPrice.ToString("0.00") @ev.Currency
+                            </MudText>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => Nav.NavigateTo($"/events/{ev.Id}"))">
+                                Book Seats
+                            </MudButton>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    private string _searchQuery = string.Empty;
+    private string _selectedCategory = "All";
+    private bool _isLoading = true;
+    private List<EventSummaryDto> _events = new();
+    private readonly string[] _categories = ["All", "Conference", "Music", "Workshop", "Sports", "Networking"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadEventsAsync();
+    }
+
+    private async Task LoadEventsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var url = "/api/events";
+            if (!string.IsNullOrWhiteSpace(_searchQuery))
+                url += $"?query={Uri.EscapeDataString(_searchQuery)}";
+            else if (_selectedCategory != "All")
+                url += $"?category={Uri.EscapeDataString(_selectedCategory)}";
+
+            _events = await ApiClient.GetAsync<List<EventSummaryDto>>(url) ?? new();
+        }
+        catch
+        {
+            // Fallback empty list until API endpoint is wired up
+            _events = new();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task SearchEventsAsync() => await LoadEventsAsync();
+
+    private async Task FilterByCategoryAsync(string category)
+    {
+        _selectedCategory = category;
+        _searchQuery = string.Empty;
+        await LoadEventsAsync();
+    }
+
+    private async Task HandleSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SearchEventsAsync();
+    }
+
+    public record EventSummaryDto(
+        Guid Id,
+        string Title,
+        string Category,
+        string? BannerUrl,
+        DateTime StartTimeUtc,
+        string VenueName,
+        string City,
+        decimal StartingPrice,
+        string Currency);
+}

@@ -1,0 +1,130 @@
+﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+
+@* Required MudBlazor Providers *@
+<MudThemeProvider />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    @* Top Application Bar *@
+    <MudAppBar Elevation="1" Color="Color.Primary">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       OnClick="@DrawerToggle" />
+
+        <MudButton Href="/" Variant="Variant.Text" Color="Color.Inherit" Class="text-none">
+            <MudIcon Icon="@Icons.Material.Filled.ConfirmationNumber" Class="mr-2" />
+            <MudText Typo="Typo.h6" Style="font-weight: 700;">EventPulse AI</MudText>
+        </MudButton>
+
+        <MudSpacer />
+
+        @* Role-Aware Header Actions *@
+        <AuthorizeView>
+            <Authorized>
+                <AuthorizeView Roles="Organizer,PlatformAdmin" Context="orgContext">
+                    <MudButton Href="/organizer/dashboard"
+                               Variant="Variant.Text"
+                               Color="Color.Inherit"
+                               StartIcon="@Icons.Material.Filled.Dashboard"
+                               Class="mr-2">
+                        Organizer Dashboard
+                    </MudButton>
+                </AuthorizeView>
+
+                <AuthorizeView Roles="PlatformAdmin" Context="adminContext">
+                    <MudButton Href="/admin"
+                               Variant="Variant.Text"
+                               Color="Color.Inherit"
+                               StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                               Class="mr-2">
+                        Admin
+                    </MudButton>
+                </AuthorizeView>
+
+                <MudMenu Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight">
+                    <MudMenuItem Disabled="true">
+                        <MudText Typo="Typo.body2"><strong>@context.User.Identity?.Name</strong></MudText>
+                    </MudMenuItem>
+                    <MudDivider />
+                    <MudMenuItem Href="/my-tickets" Icon="@Icons.Material.Filled.QrCode2">My Tickets</MudMenuItem>
+                    <MudMenuItem Href="/account/logout" Icon="@Icons.Material.Filled.Logout">Log Out</MudMenuItem>
+                </MudMenu>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="/account/login"
+                           Variant="Variant.Filled"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.Login">
+                    Log In / Sign Up
+                </MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    @* Collapsible Side Navigation Drawer *@
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2">
+        <MudNavMenu>
+            <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Explore">
+                Browse Events
+            </MudNavLink>
+
+            <AuthorizeView>
+                <Authorized>
+                    <MudNavLink Href="/my-tickets" Icon="@Icons.Material.Filled.QrCode2">
+                        My Tickets
+                    </MudNavLink>
+
+                    <AuthorizeView Roles="Organizer,PlatformAdmin" Context="orgNav">
+                        <MudNavGroup Title="Organizer Portal" Icon="@Icons.Material.Filled.BusinessCenter" Expanded="true">
+                            <MudNavLink Href="/organizer/dashboard" Icon="@Icons.Material.Filled.Insights">
+                                Dashboard & Stats
+                            </MudNavLink>
+                            <MudNavLink Href="/organizer/venues" Icon="@Icons.Material.Filled.LocationCity">
+                                My Venues
+                            </MudNavLink>
+                            <MudNavLink Href="/organizer/events/create" Icon="@Icons.Material.Filled.AddCircle">
+                                Create Event (AI)
+                            </MudNavLink>
+                        </MudNavGroup>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="ScannerStaff,Organizer,PlatformAdmin" Context="scanNav">
+                        <MudNavLink Href="/scanner" Icon="@Icons.Material.Filled.QrCodeScanner">
+                            Door Check-In Scanner
+                        </MudNavLink>
+                    </AuthorizeView>
+
+                    <AuthorizeView Roles="PlatformAdmin" Context="adminNav">
+                        <MudNavGroup Title="Platform Admin" Icon="@Icons.Material.Filled.Shield" Expanded="false">
+                            <MudNavLink Href="/admin" Icon="@Icons.Material.Filled.Analytics">
+                                Global Overview
+                            </MudNavLink>
+                        </MudNavGroup>
+                    </AuthorizeView>
+                </Authorized>
+            </AuthorizeView>
+        </MudNavMenu>
+    </MudDrawer>
+
+    @* Main Page Content *@
+    <MudMainContent>
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool _drawerOpen = true;
+
+    private void DrawerToggle() => _drawerOpen = !_drawerOpen;
+}

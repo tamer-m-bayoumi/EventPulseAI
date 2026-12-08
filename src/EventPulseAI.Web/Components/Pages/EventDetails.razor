@@ -1,0 +1,286 @@
+﻿@page "/events/{EventId:guid}"
+@using System.Security.Claims
+@using EventPulseAI.Web.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@using MudBlazor
+@implements IAsyncDisposable
+@inject EventPulseApiClient ApiClient
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IConfiguration Config
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>@(_event?.Title ?? "Select Seats") — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6 mb-12">
+    @if (_isLoading)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-6" />
+    }
+    else if (_event is null)
+    {
+        <MudAlert Severity="Severity.Error">Event not found.</MudAlert>
+    }
+    else
+    {
+        @* Event Header Banner *@
+        <MudPaper Elevation="2" Class="pa-6 mb-6 rounded-xl">
+            <MudGrid Class="align-center">
+                <MudItem xs="12" md="8">
+                    <MudChip T="string" Color="Color.Primary" Size="Size.Small" Class="mb-2">@_event.Category</MudChip>
+                    <MudText Typo="Typo.h4" Style="font-weight: 700;">@_event.Title</MudText>
+                    <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mt-2">@_event.Description</MudText>
+                    <div class="d-flex flex-wrap gap-4 mt-4">
+                        <MudText Typo="Typo.body2">
+                            <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" Class="mr-1" />
+                            @_event.StartTimeUtc.ToLocalTime().ToString("f") — @_event.EndTimeUtc.ToLocalTime().ToString("t")
+                        </MudText>
+                        <MudText Typo="Typo.body2">
+                            <MudIcon Icon="@Icons.Material.Filled.LocationOn" Size="Size.Small" Class="mr-1" />
+                            @_event.VenueName, @_event.VenueAddress, @_event.City
+                        </MudText>
+                    </div>
+                </MudItem>
+                @if (!string.IsNullOrEmpty(_event.BannerUrl))
+                {
+                    <MudItem xs="12" md="4">
+                        <MudImage Src="@_event.BannerUrl" Height="180" ObjectFit="ObjectFit.Cover" Class="rounded-lg w-100" />
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudPaper>
+
+        <MudGrid Spacing="4">
+            @* LEFT: LIVE INTERACTIVE SEAT MAP *@
+            <MudItem xs="12" md="8">
+                <MudPaper Elevation="2" Class="pa-6 rounded-xl">
+                    <div class="d-flex justify-space-between align-center mb-4">
+                        <MudText Typo="Typo.h6">Interactive Seat Map (Live)</MudText>
+                        <div class="d-flex gap-3">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Available</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Selected (Yours)</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Locked</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">Sold</MudChip>
+                        </div>
+                    </div>
+
+                    @* Stage Visual *@
+                    <MudPaper Elevation="0" Class="pa-2 mb-6 text-center rounded" Style="background-color: #1E1B4B; color: white; letter-spacing: 4px;">
+                        STAGE / SCREEN
+                    </MudPaper>
+
+                    @foreach (var sectionGroup in _event.Seats.GroupBy(s => s.Section))
+                    {
+                        <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2" Style="font-weight: 600;">
+                            @sectionGroup.Key Section (@sectionGroup.First().Price.ToString("0") @sectionGroup.First().Currency)
+                        </MudText>
+
+                        <div class="d-flex flex-wrap gap-2 mb-4">
+                            @foreach (var seat in sectionGroup)
+                            {
+                                bool isMine = seat.Status == "Locked" && seat.LockedByUserId == _currentUserId;
+                                bool isDisabled = seat.Status == "Sold" || (seat.Status == "Locked" && !isMine);
+
+                                var color = seat.Status switch
+                                {
+                                    "Sold" => Color.Error,
+                                    "Locked" when isMine => Color.Success,
+                                    "Locked" => Color.Warning,
+                                    _ => Color.Primary
+                                };
+
+                                var variant = (seat.Status == "Available") ? Variant.Outlined : Variant.Filled;
+
+                                // Preserve distinct colors when MudButton sets Disabled="true"
+                                var customStyle = seat.Status switch
+                                {
+                                    "Sold" => "min-width: 64px; background-color: #ef4444 !important; color: white !important; opacity: 0.75;",
+                                    "Locked" when !isMine => "min-width: 64px; background-color: #f59e0b !important; color: white !important; opacity: 0.85;",
+                                    _ => "min-width: 64px;"
+                                };
+
+                                <MudButton Variant="@variant"
+                                           Color="@color"
+                                           Disabled="@isDisabled"
+                                           Size="Size.Small"
+                                           Style="@customStyle"
+                                           OnClick="@(() => OnSeatClickedAsync(seat, isMine))">
+                                    @seat.Row@seat.Number
+                                </MudButton>
+                            }
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            @* RIGHT: CART SUMMARY & 10-MIN LOCK TIMER *@
+            <MudItem xs="12" md="4">
+                <MudPaper Elevation="3" Class="pa-6 rounded-xl sticky-top">
+                    <MudText Typo="Typo.h6" GutterBottom="true">Your Selected Seats</MudText>
+
+                    @{
+                        var mySeats = _event.Seats
+                        .Where(s => s.Status == "Locked" && s.LockedByUserId == _currentUserId)
+                        .ToList();
+                    }
+
+                    @if (mySeats.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="my-4">
+                            Click any available seat on the map to hold it for 10 minutes.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+                            Seats held for <strong>10:00 mins</strong> via Redis lock.
+                        </MudAlert>
+
+                        @foreach (var s in mySeats)
+                        {
+                            <div class="d-flex justify-space-between align-center py-2 border-b">
+                                <MudText Typo="Typo.body1"><strong>@s.Section</strong> — Seat @s.Row@s.Number</MudText>
+                                <MudText Typo="Typo.body1">@s.Price.ToString("0.00") @s.Currency</MudText>
+                            </div>
+                        }
+
+                        <div class="d-flex justify-space-between align-center mt-4 mb-6">
+                            <MudText Typo="Typo.h6">Total</MudText>
+                            <MudText Typo="Typo.h6" Color="Color.Primary">
+                                @mySeats.Sum(s => s.Price).ToString("0.00") @mySeats.First().Currency
+                            </MudText>
+                        </div>
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Secondary"
+                                   Size="Size.Large"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.Payment"
+                                   OnClick="@(() => Nav.NavigateTo($"/checkout/{EventId}"))">
+                            Proceed to Stripe Checkout
+                        </MudButton>
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    [Parameter] public Guid EventId { get; set; }
+
+    private EventDetailsModel? _event;
+    private bool _isLoading = true;
+    private string? _currentUserId;
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _currentUserId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        _event = await ApiClient.GetAsync<EventDetailsModel>($"/api/events/{EventId}");
+        _isLoading = false;
+
+        await ConnectSignalRAsync();
+    }
+
+    private async Task ConnectSignalRAsync()
+    {
+        var apiBase = Config["ApiBaseUrl"] ?? "https://localhost:7292"; // Match your API HTTPS port
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl($"{apiBase}/hubs/seats")
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<SeatStatusUpdate>("SeatStatusChanged", update =>
+        {
+            if (_event is null) return;
+            var seat = _event.Seats.FirstOrDefault(s => s.Id == update.SeatId);
+            if (seat is not null)
+            {
+                seat.Status = update.Status;
+                seat.LockedByUserId = update.LockedByUserId;
+                InvokeAsync(StateHasChanged);
+            }
+        });
+
+        await _hubConnection.StartAsync();
+        await _hubConnection.InvokeAsync("JoinEventRoom", EventId.ToString());
+    }
+
+    private async Task OnSeatClickedAsync(SeatModel seat, bool isMine)
+    {
+        if (string.IsNullOrEmpty(_currentUserId))
+        {
+            Nav.NavigateTo($"/account/login?returnUrl={Uri.EscapeDataString(Nav.Uri)}", forceLoad: true);
+            return;
+        }
+
+        if (isMine)
+        {
+            await ApiClient.DeleteAsync($"/api/events/{EventId}/seats/{seat.Id}/lock");
+        }
+        else
+        {
+            var resp = await ApiClient.PostAsync($"/api/events/{EventId}/seats/{seat.Id}/lock", new { });
+            if (!resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add("That seat was just locked by another buyer!", Severity.Warning);
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            try
+            {
+                if (_hubConnection.State == HubConnectionState.Connected)
+                {
+                    await _hubConnection.InvokeAsync("LeaveEventRoom", EventId.ToString());
+                }
+            }
+            catch
+            {
+                // Ignore errors if the connection was already closed by the browser
+            }
+            finally
+            {
+                await _hubConnection.DisposeAsync();
+            }
+        }
+    }
+
+
+    public class EventDetailsModel
+    {
+        public Guid Id { get; set; }
+        public string Title { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string Category { get; set; } = "";
+        public string? BannerUrl { get; set; }
+        public DateTime StartTimeUtc { get; set; }
+        public DateTime EndTimeUtc { get; set; }
+        public string VenueName { get; set; } = "";
+        public string VenueAddress { get; set; } = "";
+        public string City { get; set; } = "";
+        public List<SeatModel> Seats { get; set; } = new();
+    }
+
+    public class SeatModel
+    {
+        public Guid Id { get; set; }
+        public string Section { get; set; } = "";
+        public string Row { get; set; } = "";
+        public string Number { get; set; } = "";
+        public decimal Price { get; set; }
+        public string Currency { get; set; } = "AED";
+        public string Status { get; set; } = "Available";
+        public string? LockedByUserId { get; set; }
+    }
+
+    private record SeatStatusUpdate(Guid SeatId, string Status, string? LockedByUserId);
+}

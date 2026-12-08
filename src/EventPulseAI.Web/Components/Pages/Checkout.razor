@@ -1,0 +1,86 @@
+﻿@page "/checkout/{EventId:guid}"
+@attribute [Authorize]
+@using EventPulseAI.Web.Services
+@using Microsoft.AspNetCore.Authorization
+@using MudBlazor
+@inject EventPulseApiClient ApiClient
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>Checkout — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8 mb-12">
+    <MudPaper Elevation="3" Class="pa-6 rounded-xl">
+        <MudText Typo="Typo.h5" GutterBottom="true" Style="font-weight: 700;">
+            Confirm Your Booking
+        </MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+            Enter your contact details below to receive your QR e-ticket via email and optional SMS reminder.
+        </MudText>
+
+        <MudTextField @bind-Value="_name" Label="Full Name" Variant="Variant.Outlined" Required="true" Class="mb-4" />
+        <MudTextField @bind-Value="_email" Label="Email Address (for PDF Ticket)" Variant="Variant.Outlined" Required="true" Class="mb-4" />
+        <MudTextField @bind-Value="_phone" Label="Mobile Number (Optional SMS, e.g., +971501234567)" Variant="Variant.Outlined" Class="mb-6" />
+
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Secondary"
+                   Size="Size.Large"
+                   FullWidth="true"
+                   Disabled="_isRedirecting"
+                   OnClick="StartStripeCheckoutAsync"
+                   StartIcon="@Icons.Material.Filled.Lock">
+            @(_isRedirecting ? "Connecting to Stripe..." : "Pay Securely with Stripe")
+        </MudButton>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Parameter] public Guid EventId { get; set; }
+
+    private string _name = string.Empty;
+    private string _email = string.Empty;
+    private string? _phone;
+    private bool _isRedirecting;
+
+    private async Task StartStripeCheckoutAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_email))
+        {
+            Snackbar.Add("Please enter your name and email address.", Severity.Warning);
+            return;
+        }
+
+        _isRedirecting = true;
+        try
+        {
+            var baseUrl = Nav.BaseUri.TrimEnd('/');
+            var resp = await ApiClient.PostAsync("/api/bookings/checkout", new
+            {
+                EventId,
+                AttendeeName = _name,
+                AttendeeEmail = _email,
+                AttendeePhone = _phone,
+                WebBaseUrl = baseUrl
+            });
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var result = await resp.Content.ReadFromJsonAsync<CheckoutResponse>();
+                if (!string.IsNullOrEmpty(result?.CheckoutUrl))
+                {
+                    Nav.NavigateTo(result.CheckoutUrl, forceLoad: true);
+                }
+            }
+            else
+            {
+                Snackbar.Add("Could not create checkout session. Your 10-minute seat hold may have expired.", Severity.Error);
+            }
+        }
+        finally
+        {
+            _isRedirecting = false;
+        }
+    }
+
+    private record CheckoutResponse(string CheckoutUrl);
+}

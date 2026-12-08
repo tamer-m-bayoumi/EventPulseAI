@@ -1,0 +1,141 @@
+﻿@page "/organizer/venues"
+@attribute [Authorize(Roles = "Organizer,PlatformAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using MudBlazor
+@inject EventPulseApiClient ApiClient
+@inject ISnackbar Snackbar
+
+<PageTitle>My Venues — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6 mb-12">
+    <div class="d-flex justify-space-between align-center mb-6">
+        <div>
+            <MudText Typo="Typo.h4" Style="font-weight: 700;">My Venues</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Manage physical locations and seating capacities for your events.
+            </MudText>
+        </div>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.AddLocationAlt"
+                   OnClick="@(() => _showForm = !_showForm)">
+            @(_showForm ? "Cancel" : "Add New Venue")
+        </MudButton>
+    </div>
+
+    @if (_showForm)
+    {
+        <MudPaper Elevation="3" Class="pa-6 mb-6 rounded-xl">
+            <MudText Typo="Typo.h6" GutterBottom="true">Register New Venue</MudText>
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_name" Label="Venue Name (e.g., Coca-Cola Arena)" Variant="Variant.Outlined" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_address" Label="Street Address" Variant="Variant.Outlined" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_city" Label="City" Variant="Variant.Outlined" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_country" Label="Country" Variant="Variant.Outlined" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="_capacity" Label="Total Seat Capacity" Min="10" Max="50000" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SaveVenueAsync">
+                        Save Venue
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+
+    @if (_venues is null)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    }
+    else if (_venues.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No venues registered yet. Click <strong>Add New Venue</strong> to get started.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="@_venues" Elevation="2" Hover="true" Class="rounded-xl">
+            <HeaderContent>
+                <MudTh>Venue Name</MudTh>
+                <MudTh>Address</MudTh>
+                <MudTh>City / Country</MudTh>
+                <MudTh>Capacity</MudTh>
+                <MudTh>Events Hosted</MudTh>
+                <MudTh Align="Align.Right">Actions</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Name"><strong>@context.Name</strong></MudTd>
+                <MudTd DataLabel="Address">@context.Address</MudTd>
+                <MudTd DataLabel="Location">@context.City, @context.Country</MudTd>
+                <MudTd DataLabel="Capacity">@context.TotalCapacity seats</MudTd>
+                <MudTd DataLabel="Events">@context.EventCount</MudTd>
+                <MudTd DataLabel="Actions" Align="Align.Right">
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                   Color="Color.Error"
+                                   Disabled="@(context.EventCount > 0)"
+                                   OnClick="@(() => DeleteVenueAsync(context.Id))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private List<VenueDto>? _venues;
+    private bool _showForm;
+    private string _name = string.Empty;
+    private string _address = string.Empty;
+    private string _city = "Dubai";
+    private string _country = "UAE";
+    private int _capacity = 100;
+
+    protected override async Task OnInitializedAsync() => await LoadVenuesAsync();
+
+    private async Task LoadVenuesAsync() =>
+        _venues = await ApiClient.GetAsync<List<VenueDto>>("/api/organizer/venues") ?? new();
+
+    private async Task SaveVenueAsync()
+    {
+        var resp = await ApiClient.PostAsync("/api/organizer/venues", new
+        {
+            Name = _name,
+            Address = _address,
+            City = _city,
+            Country = _country,
+            TotalCapacity = _capacity
+        });
+
+        if (resp.IsSuccessStatusCode)
+        {
+            Snackbar.Add("Venue added!", Severity.Success);
+            _name = string.Empty;
+            _address = string.Empty;
+            _showForm = false;
+            await LoadVenuesAsync();
+        }
+        else
+        {
+            Snackbar.Add("Failed to save venue.", Severity.Error);
+        }
+    }
+
+    private async Task DeleteVenueAsync(Guid id)
+    {
+        var resp = await ApiClient.DeleteAsync($"/api/organizer/venues/{id}");
+        if (resp.IsSuccessStatusCode)
+        {
+            Snackbar.Add("Venue removed.", Severity.Info);
+            await LoadVenuesAsync();
+        }
+    }
+
+    private record VenueDto(Guid Id, string Name, string Address, string City, string Country, int TotalCapacity, int EventCount);
+}

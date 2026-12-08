@@ -1,0 +1,129 @@
+﻿@page "/organizer/dashboard"
+@attribute [Authorize(Roles = "Organizer,PlatformAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using MudBlazor
+@inject EventPulseApiClient ApiClient
+
+<PageTitle>Organizer Dashboard — EventPulse AI</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6 mb-12">
+    <div class="d-flex justify-space-between align-center mb-6">
+        <div>
+            <MudText Typo="Typo.h4" Style="font-weight: 700;">Organizer Insights & Revenue</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Real-time financial and attendance metrics for your owned events.
+            </MudText>
+        </div>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Href="/organizer/events/create">
+            Create New Event
+        </MudButton>
+    </div>
+
+    @if (_data is null)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    }
+    else
+    {
+        @* 1. KPI SUMMARY CARDS *@
+        <MudGrid Spacing="3" Class="mb-6">
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Elevation="2" Class="pa-5 rounded-xl">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">GROSS TICKET SALES</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Primary" Style="font-weight: 700;">
+                        @_data.TotalGrossRevenue.ToString("N2") AED
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Elevation="2" Class="pa-5 rounded-xl">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">NET PAYOUT (95%)</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Success" Style="font-weight: 700;">
+                        @_data.TotalNetPayout.ToString("N2") AED
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Elevation="2" Class="pa-5 rounded-xl">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">TICKETS SOLD</MudText>
+                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@_data.TotalTicketsSold</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Elevation="2" Class="pa-5 rounded-xl">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">DOOR CHECK-INS</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Secondary" Style="font-weight: 700;">
+                        @_data.TotalCheckedIn / @_data.TotalTicketsSold
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        @* 2. MUDBLAZOR BAR CHART: SOLD VS CHECKED-IN BY EVENT *@
+        @if (_data.Events.Count > 0)
+        {
+            <MudPaper Elevation="2" Class="pa-6 mb-6 rounded-xl">
+                <MudText Typo="Typo.h6" GutterBottom="true">Ticket Sales vs. Gate Attendance</MudText>
+                <MudChart ChartType="ChartType.Bar"
+                          ChartSeries="@_chartSeries"
+                          XAxisLabels="@_xAxisLabels"
+                          Width="100%"
+                          Height="300px" />
+            </MudPaper>
+
+            @* 3. OWNED EVENTS PERFORMANCE TABLE *@
+            <MudTable Items="@_data.Events" Elevation="2" Hover="true" Class="rounded-xl">
+                <HeaderContent>
+                    <MudTh>Event</MudTh>
+                    <MudTh>Date</MudTh>
+                    <MudTh>Occupancy</MudTh>
+                    <MudTh>Checked In</MudTh>
+                    <MudTh>Gross Revenue</MudTh>
+                    <MudTh>Net Payout</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Event"><strong>@context.Title</strong></MudTd>
+                    <MudTd DataLabel="Date">@context.StartTimeUtc.ToLocalTime().ToString("MMM dd, yyyy")</MudTd>
+                    <MudTd DataLabel="Occupancy">@context.SoldSeats / @context.TotalSeats</MudTd>
+                    <MudTd DataLabel="Checked In">@context.CheckedInSeats</MudTd>
+                    <MudTd DataLabel="Gross">@context.GrossRevenue.ToString("N2") AED</MudTd>
+                    <MudTd DataLabel="Net">
+                        <MudText Color="Color.Success"><strong>@context.NetPayout.ToString("N2") AED</strong></MudText>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    }
+</MudContainer>
+
+@code {
+    private DashboardModel? _data;
+    private List<ChartSeries> _chartSeries = new();
+    private string[] _xAxisLabels = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _data = await ApiClient.GetAsync<DashboardModel>("/api/organizer/dashboard");
+        if (_data is not null && _data.Events.Count > 0)
+        {
+            var topEvents = _data.Events.Take(6).ToList();
+            _xAxisLabels = topEvents.Select(e => e.Title.Length > 15 ? e.Title[..15] + "..." : e.Title).ToArray();
+            _chartSeries =
+            [
+                new ChartSeries { Name = "Tickets Sold", Data = topEvents.Select(e => (double)e.SoldSeats).ToArray() },
+                new ChartSeries { Name = "Checked In", Data = topEvents.Select(e => (double)e.CheckedInSeats).ToArray() }
+            ];
+        }
+    }
+
+    private record EventPerf(
+        Guid EventId, string Title, DateTime StartTimeUtc, int TotalSeats,
+        int SoldSeats, int CheckedInSeats, decimal GrossRevenue, decimal NetPayout);
+
+    private record DashboardModel(
+        decimal TotalGrossRevenue, decimal TotalNetPayout,
+        int TotalTicketsSold, int TotalCheckedIn, List<EventPerf> Events);
+}

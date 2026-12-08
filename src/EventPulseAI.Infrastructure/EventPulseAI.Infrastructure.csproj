@@ -1,0 +1,38 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<ItemGroup>
+		<Compile Remove="bin\**" />
+		<Compile Remove="obj\**" />
+		<EmbeddedResource Remove="bin\**" />
+		<EmbeddedResource Remove="obj\**" />
+		<None Remove="bin\**" />
+		<None Remove="obj\**" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\EventPulseAI.Application\EventPulseAI.Application.csproj" />
+	</ItemGroup>
+
+	<PropertyGroup>
+		<TargetFramework>net9.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="CloudinaryDotNet" />
+		<PackageReference Include="MassTransit" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+		<PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+		<PackageReference Include="Microsoft.SemanticKernel" />
+		<PackageReference Include="Microsoft.SemanticKernel.Connectors.Google" />
+		<PackageReference Include="Pgvector.EntityFrameworkCore" />
+		<PackageReference Include="QRCoder" />
+		<PackageReference Include="QuestPDF" />
+		<PackageReference Include="Resend" />
+		<PackageReference Include="StackExchange.Redis" />
+		<PackageReference Include="Stripe.net" />
+		<PackageReference Include="Twilio" />
+</ItemGroup>
+
+</Project>
