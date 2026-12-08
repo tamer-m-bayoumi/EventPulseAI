@@ -26,6 +26,13 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		README.md = README.md
 	EndProjectSection
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".github", ".github", "{02EA681E-C7D8-13C7-8484-4AC65E1B71E8}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{E19D2FBC-3B02-4EAE-A9AC-3EC06C6633BC}"
+	ProjectSection(SolutionItems) = preProject
+		ci.yml = ci.yml
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -119,6 +126,7 @@ Global
 		{1A61B73D-9987-4BBF-A792-A74FB94770CA} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{893F0CD5-DA8E-425E-A655-D9DF4AE18A22} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{8E281FDD-C503-49A1-AA45-C277F012573D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{E19D2FBC-3B02-4EAE-A9AC-3EC06C6633BC} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {0009F55C-DA35-4256-8260-48A097A166D4}

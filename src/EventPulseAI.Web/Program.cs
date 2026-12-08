@@ -76,7 +76,7 @@ app.MapGet("/account/login", async (HttpContext context, string returnUrl = "/")
     await context.ChallengeAsync(Auth0Constants.AuthenticationScheme, authenticationProperties);
 });
 
-app.MapGet("/account/logout", async (HttpContext context) =>
+app.MapGet("/account/logout", async context =>
 {
     var authenticationProperties = new LogoutAuthenticationPropertiesBuilder()
         .WithRedirectUri("/")

@@ -1,0 +1,32 @@
+name: EventPulse AI — CI Build & Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-test-docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore Dependencies (Central Package Management)
+        run: dotnet restore EventPulseAI.sln
+
+      - name: Build Solution (Release)
+        run: dotnet build EventPulseAI.sln --configuration Release --no-restore
+
+      - name: Run xUnit Concurrency & Integration Tests
+        run: dotnet test EventPulseAI.sln --configuration Release --no-build --verbosity normal
+
+      - name: Verify Production API Docker Image Build
+        run: docker build -f Dockerfile.api -t eventpulse-api:ci .

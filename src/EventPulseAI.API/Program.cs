@@ -51,12 +51,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 // 2. Define Role-Based Authorization Policies
-builder.Services.AddAuthorization(options =>
-{
-    options.AddPolicy("AdminOnly", policy => policy.RequireRole("PlatformAdmin"));
-    options.AddPolicy("OrganizerOnly", policy => policy.RequireRole("Organizer", "PlatformAdmin"));
-    options.AddPolicy("ScannerAccess", policy => policy.RequireRole("ScannerStaff", "Organizer", "PlatformAdmin"));
-});
+builder.Services.AddAuthorizationBuilder()                                               
+    .AddPolicy("AdminOnly", policy => policy.RequireRole("PlatformAdmin"))
+    .AddPolicy("OrganizerOnly", policy => policy.RequireRole("Organizer", "PlatformAdmin"))
+    .AddPolicy("ScannerAccess", policy => policy.RequireRole("ScannerStaff", "Organizer", "PlatformAdmin"));
 
 // 1.Automatically registers CreateEventValidator, CreateVenueValidator, etc.
 builder.Services.AddValidatorsFromAssembly(typeof(CreateEventCommand).Assembly);

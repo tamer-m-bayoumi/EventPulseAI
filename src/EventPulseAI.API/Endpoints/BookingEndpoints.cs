@@ -71,7 +71,7 @@ namespace EventPulseAI.API.Endpoints
                         EventTitle = t.Event.Title,
                         EventStartUtc = t.Event.StartTimeUtc,
                         VenueName = t.Event.Venue.Name,
-                        City = t.Event.Venue.City,
+                        t.Event.Venue.City,
                         t.Seat.Section,
                         t.Seat.Row,
                         SeatNumber = t.Seat.Number,
