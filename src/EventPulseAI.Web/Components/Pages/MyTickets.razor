@@ -36,10 +36,8 @@
                         <div class="d-flex gap-2">
                             @if (p.IsSeatHoldStillActive && !string.IsNullOrEmpty(p.CheckoutUrl))
                             {
-                                <MudButton Size="Size.Small"
-                                           Variant="Variant.Filled"
-                                           Color="Color.Primary"
-                                           Href="@p.CheckoutUrl">
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                           OnClick="@(() => Nav.NavigateTo(p.CheckoutUrl, forceLoad: true))">
                                     Complete Payment
                                 </MudButton>
                             }
