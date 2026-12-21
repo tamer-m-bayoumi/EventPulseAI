@@ -14,8 +14,7 @@ RUN dotnet publish "src/EventPulseAI.Web/EventPulseAI.Web.csproj" -c Release -o 
 FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine AS final
 WORKDIR /app
 EXPOSE 8080
-EXPOSE 8081
-ENV ASPNETCORE_URLS="http://+:8080;https://+:8081"
+ENV ASPNETCORE_URLS="http://+:8080"
 
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "EventPulseAI.Web.dll"]

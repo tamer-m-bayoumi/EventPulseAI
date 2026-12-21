@@ -16,9 +16,8 @@ RUN dotnet publish "src/EventPulseAI.API/EventPulseAI.API.csproj" -c Release -o 
 # Stage 2: Lightweight Alpine Runtime
 FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine AS final
 WORKDIR /app
-EXPOSE 5080
-EXPOSE 5081
-ENV ASPNETCORE_URLS="http://+:8080;https://+:8081"
+EXPOSE 8080
+ENV ASPNETCORE_URLS="http://+:8080"
 
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "EventPulseAI.API.dll"]
