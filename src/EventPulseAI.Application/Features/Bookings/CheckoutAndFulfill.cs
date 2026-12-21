@@ -11,19 +11,20 @@ using System.Threading.Tasks;
 
 namespace EventPulseAI.Application.Features.Bookings
 {
-    // 1. Command: Initiate Stripe Checkout for Locked Seats
+    // 1. Command: Initiate Checkout via Selected or Default Payment Gateway
     public record CreateCheckoutCommand(
         Guid EventId,
         string UserId,
         string AttendeeName,
         string AttendeeEmail,
         string? AttendeePhone,
-        string WebBaseUrl) : IRequest<string>; // Returns Stripe Checkout URL
+        string WebBaseUrl,
+        string? PaymentProvider = null) : IRequest<string>; // Returns hosted Checkout URL
 
     public class CreateCheckoutHandler(
         IAppDbContext db,
         ISeatLockService lockService,
-        IPaymentService paymentService) : IRequestHandler<CreateCheckoutCommand, string>
+        IPaymentGatewayFactory gatewayFactory) : IRequestHandler<CreateCheckoutCommand, string>
     {
         public async Task<string> Handle(CreateCheckoutCommand request, CancellationToken cancellationToken)
         {
@@ -46,6 +47,11 @@ namespace EventPulseAI.Application.Features.Bookings
             if (selectedSeats.Count == 0)
                 throw new InvalidOperationException("Your seat hold has expired or no seats are selected.");
 
+            // Resolve requested payment gateway (e.g., "Stripe", "PayTabs", "Tabby") or default
+            var gateway = string.IsNullOrWhiteSpace(request.PaymentProvider)
+                ? gatewayFactory.GetDefaultGateway()
+                : gatewayFactory.GetGateway(request.PaymentProvider);
+
             var totalAmount = selectedSeats.Sum(s => s.Price);
             var platformFee = Math.Round(totalAmount * 0.05m, 2); // 5% platform commission
             var currency = selectedSeats.First().Currency;
@@ -60,10 +66,11 @@ namespace EventPulseAI.Application.Features.Bookings
                 TotalAmount = totalAmount,
                 PlatformFeeAmount = platformFee,
                 Currency = currency,
+                PaymentProvider = gateway.ProviderName,
                 Status = BookingStatus.PendingPayment
             };
 
-            // Create placeholder tickets linked to the booking (activated upon webhook)
+            // Create placeholder tickets linked to the booking (activated upon webhook or reconciliation)
             foreach (var seat in selectedSeats)
             {
                 booking.Tickets.Add(new Ticket
@@ -82,7 +89,7 @@ namespace EventPulseAI.Application.Features.Bookings
                 .Select(s => new CheckoutLineItem($"{ev.Title} ({s.Section} - {s.Row}{s.Number})", s.Price, s.Currency))
                 .ToList();
 
-            return await paymentService.CreateCheckoutSessionAsync(
+            var checkoutSession = await gateway.CreateCheckoutSessionAsync(
                 booking.Id,
                 ev.Title,
                 request.AttendeeEmail,
@@ -90,18 +97,25 @@ namespace EventPulseAI.Application.Features.Bookings
                 successUrl: $"{request.WebBaseUrl}/my-tickets?bookingId={booking.Id}&success=true",
                 cancelUrl: $"{request.WebBaseUrl}/events/{ev.Id}",
                 cancellationToken);
+
+            // Store the temporary session ID (e.g., cs_test_...) so /my-tickets can self-heal if webhook is delayed
+            booking.PaymentIntentId = checkoutSession.ExternalSessionId;
+            await db.SaveChangesAsync(cancellationToken);
+
+            return checkoutSession.CheckoutUrl;
         }
     }
 
-    // 2. Command: Fulfill Booking Upon Verified Stripe Webhook
-    public record FulfillBookingCommand(Guid BookingId, string StripePaymentIntentId) : IRequest<Unit>;
+    // 2. Command: Fulfill Booking Upon Verified Payment Webhook or Active Reconciliation
+    public record FulfillBookingCommand(Guid BookingId, string ExternalTransactionId) : IRequest<Unit>;
 
     public class FulfillBookingHandler(
         IAppDbContext db,
         ISeatLockService lockService,
         ISeatNotificationService seatNotifier,
         ITicketGeneratorService ticketGenerator,
-        INotificationService notificationService) : IRequestHandler<FulfillBookingCommand, Unit>
+        INotificationService notificationService,
+        IPaymentGatewayFactory gatewayFactory) : IRequestHandler<FulfillBookingCommand, Unit>
     {
         public async Task<Unit> Handle(FulfillBookingCommand request, CancellationToken cancellationToken)
         {
@@ -112,30 +126,41 @@ namespace EventPulseAI.Application.Features.Bookings
                     .ThenInclude(t => t.Seat)
                 .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
 
-            // Idempotency check: Ignore duplicate Stripe webhook deliveries
-            if (booking is null || booking.Status == BookingStatus.Confirmed)
+            // Idempotency check: Ignore duplicate webhook deliveries or already-confirmed orders
+            if (booking is null || booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Refunded)
                 return Unit.Value;
 
+            // Compensating Transaction: Auto-refund via original gateway if another buyer purchased any seat mid-checkout
+            bool anySeatAlreadySold = booking.Tickets.Any(t => t.Seat.Status == SeatStatus.Sold);
+            if (anySeatAlreadySold)
+            {
+                booking.Status = BookingStatus.Refunded;
+                booking.PaymentIntentId = request.ExternalTransactionId;
+                await db.SaveChangesAsync(cancellationToken);
+
+                var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
+                await gateway.RefundPaymentAsync(request.ExternalTransactionId, cancellationToken);
+                return Unit.Value;
+            }
+
             booking.Status = BookingStatus.Confirmed;
-            booking.StripePaymentIntentId = request.StripePaymentIntentId;
+            booking.PaymentIntentId = request.ExternalTransactionId;
             booking.ConfirmedAtUtc = DateTime.UtcNow;
 
             foreach (var ticket in booking.Tickets)
             {
-                // Permanently mark seat as Sold in Neon PostgreSQL
                 ticket.Seat.Status = SeatStatus.Sold;
                 ticket.QrCodePayload = ticketGenerator.GenerateSignedQrPayload(ticket.Id, booking.EventId);
             }
 
             await db.SaveChangesAsync(cancellationToken);
 
-            // Release temporary Redis locks and broadcast "Sold" via SignalR
+            // Release temporary Redis locks, broadcast "Sold" via SignalR, and email PDF tickets
             foreach (var ticket in booking.Tickets)
             {
                 await lockService.ReleaseSeatLockAsync(booking.EventId, ticket.SeatId, booking.AttendeeAuth0Id);
                 await seatNotifier.NotifySeatStatusChangedAsync(booking.EventId, ticket.SeatId, "Sold", null);
 
-                // Generate PDF Ticket and Email it via Resend
                 var pdfBytes = ticketGenerator.GenerateTicketPdf(ticket, booking.Event, ticket.Seat, booking);
                 await notificationService.SendTicketEmailAsync(
                     booking.AttendeeEmail,
@@ -145,7 +170,6 @@ namespace EventPulseAI.Application.Features.Bookings
                     $"Ticket-{ticket.Seat.Row}{ticket.Seat.Number}.pdf");
             }
 
-            // Send SMS confirmation via Twilio (if phone number provided)
             await notificationService.SendBookingSmsAsync(
                 booking.AttendeePhone,
                 booking.AttendeeName,

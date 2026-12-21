@@ -22,12 +22,13 @@ namespace EventPulseAI.Domain.Entities
         public string Currency { get; set; } = "AED";
 
         public BookingStatus Status { get; set; } = BookingStatus.PendingPayment;
-        public string? StripePaymentIntentId { get; set; }
+        public string? PaymentIntentId { get; set; }
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public DateTime? ConfirmedAtUtc { get; set; }
 
         // Navigation Properties
         public Event Event { get; set; } = null!;
         public ICollection<Ticket> Tickets { get; set; } = new List<Ticket>();
+        public string PaymentProvider { get; set; } = "Stripe";
     }
 }

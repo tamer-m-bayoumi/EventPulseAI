@@ -10,6 +10,7 @@
 @inject IConfiguration Config
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject IWebHostEnvironment Env
 
 <PageTitle>@(_event?.Title ?? "Select Seats") — EventPulse AI</PageTitle>
 
@@ -188,9 +189,24 @@
 
     private async Task ConnectSignalRAsync()
     {
-        var apiBase = Config["ApiBaseUrl"] ?? "https://localhost:7292"; // Match your API HTTPS port
+        var apiBase = (Config["ApiPublicUrl"]!).TrimEnd('/');
+
         _hubConnection = new HubConnectionBuilder()
-            .WithUrl($"{apiBase}/hubs/seats")
+            .WithUrl($"{apiBase}/hubs/seats", options =>
+            {
+                if (Env.IsDevelopment())
+                {
+                    options.HttpMessageHandlerFactory = handler =>
+                    {
+                        if (handler is HttpClientHandler clientHandler)
+                        {
+                            clientHandler.ServerCertificateCustomValidationCallback =
+                                HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                        }
+                        return handler;
+                    };
+                }
+            })
             .WithAutomaticReconnect()
             .Build();
 
@@ -209,6 +225,7 @@
         await _hubConnection.StartAsync();
         await _hubConnection.InvokeAsync("JoinEventRoom", EventId.ToString());
     }
+
 
     private async Task OnSeatClickedAsync(SeatModel seat, bool isMine)
     {

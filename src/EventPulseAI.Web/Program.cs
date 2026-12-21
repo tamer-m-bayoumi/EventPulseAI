@@ -3,6 +3,8 @@ using EventPulseAI.Web.Components;
 using EventPulseAI.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using System;
 
@@ -18,12 +20,21 @@ builder.Services.AddMudServices();
 builder.Services.AddTransient<TokenHandler>();
 
 // 2. Register the typed HttpClient and attach the TokenHandler to its pipeline
-builder.Services.AddHttpClient<EventPulseApiClient>(client =>
+var httpClientBuilder = builder.Services.AddHttpClient<EventPulseApiClient>(client =>
 {
     // Point this to your EventPulseAI.API HTTPS port (check API's launchSettings.json)
-    client.BaseAddress = new Uri(builder.Configuration["ApiBaseUrl"] ?? "https://localhost:7292");
+    client.BaseAddress = new Uri(builder.Configuration["ApiBaseUrl"]!);
 })
 .AddHttpMessageHandler<TokenHandler>();
+
+if (builder.Environment.IsDevelopment())
+{
+    httpClientBuilder.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        ServerCertificateCustomValidationCallback =
+            HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+    });
+}
 
 // 1. Configure Auth0 OIDC Login + API Audience Token
 builder.Services.AddAuth0WebAppAuthentication(options =>
@@ -47,6 +58,10 @@ builder.Services.Configure<Microsoft.AspNetCore.Authentication.OpenIdConnect.Ope
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHttpContextAccessor();
+
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo("/root/.aspnet/DataProtection-Keys"))
+    .SetApplicationName("EventPulseAI");
 
 var app = builder.Build();
 

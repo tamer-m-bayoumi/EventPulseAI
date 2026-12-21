@@ -45,10 +45,10 @@ namespace EventPulseAI.Infrastructure.Notifications
                     Attachments =
                     [
                         new EmailAttachment
-                    {
-                        Filename = fileName,
-                        Content = pdfBytes
-                    }
+                        {
+                            Filename = fileName,
+                            Content = pdfBytes
+                        }
                     ]
                 };
 
@@ -64,19 +64,31 @@ namespace EventPulseAI.Infrastructure.Notifications
         public async Task SendBookingSmsAsync(string? phoneNumber, string attendeeName, string eventTitle, int ticketCount)
         {
             if (string.IsNullOrWhiteSpace(phoneNumber) || string.IsNullOrWhiteSpace(_twilioSid))
+            {
+                _logger.LogWarning("SMS skipped: PhoneNumber='{Phone}', HasTwilioSid={HasSid}",
+                    phoneNumber, !string.IsNullOrWhiteSpace(_twilioSid));
                 return;
+            }
 
             try
             {
                 TwilioClient.Init(_twilioSid, _twilioToken);
-                await MessageResource.CreateAsync(
-                    to: new PhoneNumber(phoneNumber),
-                    from: new PhoneNumber(_twilioFrom),
-                    body: $"EventPulse AI: Hi {attendeeName}! Your {ticketCount} ticket(s) for {eventTitle} are confirmed. Check your email for your QR pass.");
+
+                var msg = await MessageResource.CreateAsync(
+                     to: new PhoneNumber($"whatsapp:{phoneNumber.Trim()}"),
+                     from: new PhoneNumber($"whatsapp:{_twilioFrom!.Trim()}"),
+                     body: $"EventPulse AI: Hi {attendeeName}! Your {ticketCount} ticket(s) for {eventTitle} are confirmed.");
+
+                //var msg = await MessageResource.CreateAsync(
+                //    to: new PhoneNumber(phoneNumber.Trim()),
+                //    from: new PhoneNumber(_twilioFrom),
+                //    body: $"EventPulse AI: Hi {attendeeName}! Your {ticketCount} ticket(s) for {eventTitle} are confirmed.");
+
+                _logger.LogInformation("Twilio SMS sent! SID: {Sid}, Status: {Status}", msg.Sid, msg.Status);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Twilio SMS delivery skipped or failed for {Phone}", phoneNumber);
+                _logger.LogError(ex, "Twilio SMS failed for {Phone}: {Message}", phoneNumber, ex.Message);
             }
         }
     }

@@ -1,0 +1,21 @@
+# Stage 1: Build & Publish Blazor Web App
+FROM mcr.microsoft.com/dotnet/sdk:9.0-alpine AS build
+WORKDIR /src
+
+COPY ["Directory.Packages.props", "./"]
+COPY ["src/EventPulseAI.Web/EventPulseAI.Web.csproj", "src/EventPulseAI.Web/"]
+
+RUN dotnet restore "src/EventPulseAI.Web/EventPulseAI.Web.csproj"
+
+COPY . .
+RUN dotnet publish "src/EventPulseAI.Web/EventPulseAI.Web.csproj" -c Release -o /app/publish /p:UseAppHost=false
+
+# Stage 2: Lightweight Alpine Runtime
+FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine AS final
+WORKDIR /app
+EXPOSE 8080
+EXPOSE 8081
+ENV ASPNETCORE_URLS="http://+:8080;https://+:8081"
+
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "EventPulseAI.Web.dll"]

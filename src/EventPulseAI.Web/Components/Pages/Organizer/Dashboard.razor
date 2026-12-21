@@ -3,6 +3,8 @@
 @using Microsoft.AspNetCore.Authorization
 @using MudBlazor
 @inject EventPulseApiClient ApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>Organizer Dashboard — EventPulse AI</PageTitle>
 
@@ -11,7 +13,7 @@
         <div>
             <MudText Typo="Typo.h4" Style="font-weight: 700;">Organizer Insights & Revenue</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                Real-time financial and attendance metrics for your owned events.
+                Real-time financial metrics, attendance stats, and booking refunds for your owned events.
             </MudText>
         </div>
         <MudButton Variant="Variant.Filled"
@@ -62,7 +64,7 @@
             </MudItem>
         </MudGrid>
 
-        @* 2. MUDBLAZOR BAR CHART: SOLD VS CHECKED-IN BY EVENT *@
+        @* 2. MUDBLAZOR BAR CHART & EVENT PERFORMANCE *@
         @if (_data.Events.Count > 0)
         {
             <MudPaper Elevation="2" Class="pa-6 mb-6 rounded-xl">
@@ -74,8 +76,8 @@
                           Height="300px" />
             </MudPaper>
 
-            @* 3. OWNED EVENTS PERFORMANCE TABLE *@
-            <MudTable Items="@_data.Events" Elevation="2" Hover="true" Class="rounded-xl">
+            <MudText Typo="Typo.h6" Class="mb-3" Style="font-weight: 600;">Event Performance</MudText>
+            <MudTable Items="@_data.Events" Elevation="2" Hover="true" Class="rounded-xl mb-8">
                 <HeaderContent>
                     <MudTh>Event</MudTh>
                     <MudTh>Date</MudTh>
@@ -96,6 +98,69 @@
                 </RowTemplate>
             </MudTable>
         }
+
+        @* 3. RECENT BOOKINGS & REFUND MANAGEMENT *@
+        <MudText Typo="Typo.h6" Class="mb-3" Style="font-weight: 600;">Recent Bookings & Refunds</MudText>
+        @if (_data.RecentBookings.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                No confirmed or refunded bookings yet.
+            </MudAlert>
+        }
+        else
+        {
+            <MudTable Items="@_data.RecentBookings" Elevation="2" Hover="true" Class="rounded-xl">
+                <HeaderContent>
+                    <MudTh>Attendee</MudTh>
+                    <MudTh>Event</MudTh>
+                    <MudTh>Seats</MudTh>
+                    <MudTh>Amount</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh Align="Align.Right">Action</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Attendee">
+                        <strong>@context.AttendeeName</strong><br />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.AttendeeEmail</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Event">@context.EventTitle</MudTd>
+                    <MudTd DataLabel="Seats">@context.SeatsSummary</MudTd>
+                    <MudTd DataLabel="Amount">@context.TotalAmount.ToString("N2") @context.Currency</MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Color="@(context.Status == "Confirmed" ? Color.Success : Color.Warning)">
+                            @context.Status
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Action" Align="Align.Right">
+                        @if (context.Status == "Refunded")
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Refunded</MudText>
+                        }
+                        else if (context.HasCheckedInTickets)
+                        {
+                            <MudTooltip Text="Tickets already scanned at venue gate">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="true">
+                                    Checked In
+                                </MudButton>
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       Disabled="@(_refundingBookingId == context.BookingId)"
+                                       StartIcon="@Icons.Material.Filled.CurrencyExchange"
+                                       OnClick="@(() => ConfirmAndRefundAsync(context))">
+                                @(_refundingBookingId == context.BookingId ? "Refunding..." : "Refund Booking")
+                            </MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
     }
 </MudContainer>
 
@@ -103,8 +168,11 @@
     private DashboardModel? _data;
     private List<ChartSeries> _chartSeries = new();
     private string[] _xAxisLabels = [];
+    private Guid? _refundingBookingId;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await LoadDashboardAsync();
+
+    private async Task LoadDashboardAsync()
     {
         _data = await ApiClient.GetAsync<DashboardModel>("/api/organizer/dashboard");
         if (_data is not null && _data.Events.Count > 0)
@@ -119,11 +187,46 @@
         }
     }
 
-    private record EventPerf(
-        Guid EventId, string Title, DateTime StartTimeUtc, int TotalSeats,
-        int SoldSeats, int CheckedInSeats, decimal GrossRevenue, decimal NetPayout);
+    private async Task ConfirmAndRefundAsync(BookingRow booking)
+    {
+        bool? confirmed = await DialogService.ShowMessageBox(
+            "Issue Full Stripe Refund?",
+            $"This will refund {booking.TotalAmount:N2} {booking.Currency} to {booking.AttendeeName}, revoke their QR tickets, and release seats ({booking.SeatsSummary}) back to Available.",
+            yesText: "Yes, Refund Now",
+            cancelText: "Cancel");
 
+        if (confirmed != true) return;
+
+        _refundingBookingId = booking.BookingId;
+        try
+        {
+            var resp = await ApiClient.PostAsync($"/api/organizer/bookings/{booking.BookingId}/refund", new { });
+            if (resp.IsSuccessStatusCode)
+            {
+                Snackbar.Add("Refund initiated with Stripe! Seats will reopen as soon as the webhook completes.", Severity.Success);
+                // Wait briefly for Stripe CLI webhook to finalize DB state, then refresh dashboard
+                await Task.Delay(1500);
+                await LoadDashboardAsync();
+            }
+            else
+            {
+                Snackbar.Add("Refund failed or booking is ineligible.", Severity.Error);
+            }
+        }
+        finally
+        {
+            _refundingBookingId = null;
+        }
+    }
+    private record EventPerf(
+    Guid EventId, string Title, DateTime StartTimeUtc, int TotalSeats,
+    int SoldSeats, int CheckedInSeats, decimal GrossRevenue, decimal NetPayout);
+    private record BookingRow(
+    Guid BookingId, string EventTitle, string AttendeeName, string AttendeeEmail,
+    string SeatsSummary, decimal TotalAmount, string Currency, string Status,
+    bool HasCheckedInTickets, DateTime? ConfirmedAtUtc);
     private record DashboardModel(
-        decimal TotalGrossRevenue, decimal TotalNetPayout,
-        int TotalTicketsSold, int TotalCheckedIn, List<EventPerf> Events);
+    decimal TotalGrossRevenue, decimal TotalNetPayout,
+    int TotalTicketsSold, int TotalCheckedIn,
+    List<EventPerf> Events, List<BookingRow> RecentBookings);
 }

@@ -1,73 +1,127 @@
 ﻿@page "/my-tickets"
 @attribute [Authorize]
-@using EventPulseAI.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @using MudBlazor
 @inject EventPulseApiClient ApiClient
-@inject IConfiguration Config
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
-
+@inject NavigationManager Nav
 
 <PageTitle>My Tickets — EventPulse AI</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Medium" Class="mt-6 mb-12">
-    <MudText Typo="Typo.h4" GutterBottom="true" Style="font-weight: 700;">My E-Tickets</MudText>
+    <MudText Typo="Typo.h4" GutterBottom="true" Style="font-weight: 700;">My E-Tickets & Bookings</MudText>
 
-    @if (_tickets is null)
+    @if (_overview is null)
     {
-        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
-    }
-    else if (_tickets.Count == 0)
-    {
-        <MudAlert Severity="Severity.Info">
-            No confirmed tickets yet. If you just completed payment, refresh in a few seconds while Stripe's webhook finishes generating your pass.
-        </MudAlert>
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
     }
     else
     {
-        <MudGrid Spacing="3">
-            @foreach (var t in _tickets)
+        @* 1. PENDING PAYMENT BOOKINGS (If user hit Back or cancelled Stripe Checkout) *@
+        @if (_overview.PendingBookings.Count > 0)
+        {
+            <MudText Typo="Typo.h6" Class="mt-4 mb-3" Color="Color.Warning">Pending Payments</MudText>
+            @foreach (var p in _overview.PendingBookings)
             {
-                <MudItem xs="12" sm="6">
-                    <MudCard Elevation="3" Class="rounded-xl">
-                        <MudCardContent>
-                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="mb-2">@t.Status</MudChip>
-                            <MudText Typo="Typo.h6">@t.EventTitle</MudText>
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                @t.EventStartUtc.ToLocalTime().ToString("f") • @t.VenueName (@t.City)
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4 rounded-lg">
+                    <div class="d-flex flex-wrap justify-space-between align-center gap-2">
+                        <div>
+                            <MudText Typo="Typo.subtitle1"><strong>@p.EventTitle</strong> (@p.SeatsSummary)</MudText>
+                            <MudText Typo="Typo.body2">
+                                Total: <strong>@p.TotalAmount.ToString("N2") @p.Currency</strong> •
+                                @(p.IsSeatHoldStillActive ? "Seats are still held for you." : "10-minute seat hold expired.")
                             </MudText>
-                            <MudDivider Class="my-3" />
-                            <MudText Typo="Typo.subtitle1">
-                                <strong>@t.Section</strong> — Row <strong>@t.Row</strong>, Seat <strong>@t.SeatNumber</strong>
-                            </MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                QR Token: @t.QrCodePayload
-                            </MudText>
-                        </MudCardContent>
-                        <MudCardActions>
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Download"
-                                       OnClick="@(() => DownloadPdfAsync(t.Id, $"{t.Row}{t.SeatNumber}"))">
-                                Download PDF Ticket
+                        </div>
+                        <div class="d-flex gap-2">
+                            @if (p.IsSeatHoldStillActive)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                           OnClick="@(() => Nav.NavigateTo($"/checkout/{p.EventId}"))">
+                                    Complete Payment
+                                </MudButton>
+                            }
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                                       OnClick="@(() => CancelPendingAsync(p.BookingId))">
+                                Cancel Hold
                             </MudButton>
-                        </MudCardActions>
-                    </MudCard>
-                </MudItem>
+                        </div>
+                    </div>
+                </MudAlert>
             }
-        </MudGrid>
+        }
+
+        @* 2. CONFIRMED E-TICKETS *@
+        @if (_overview.ConfirmedTickets.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Class="mt-4">
+                You have no confirmed tickets yet. <MudLink Href="/">Browse upcoming events</MudLink> to book seats!
+            </MudAlert>
+        }
+        else
+        {
+            <MudGrid Spacing="3" Class="mt-2">
+                @foreach (var t in _overview.ConfirmedTickets)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudCard Elevation="3" Class="rounded-xl">
+                            <MudCardContent>
+                                <MudChip T="string" Size="Size.Small"
+                                         Color="@(t.Status == "CheckedIn" ? Color.Info : Color.Success)"
+                                         Class="mb-2">
+                                    @t.Status
+                                </MudChip>
+                                <MudText Typo="Typo.h6">@t.EventTitle</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                    @t.EventStartUtc.ToLocalTime().ToString("f") • @t.VenueName (@t.City)
+                                </MudText>
+                                <MudDivider Class="my-3" />
+                                <MudText Typo="Typo.subtitle1">
+                                    <strong>@t.Section</strong> — Row <strong>@t.Row</strong>, Seat <strong>@t.SeatNumber</strong>
+                                </MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    QR Token: @t.QrCodePayload
+                                </MudText>
+                            </MudCardContent>
+                            <MudCardActions>
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Download"
+                                           OnClick="@(() => DownloadPdfAsync(t.Id, $"{t.Row}{t.SeatNumber}"))">
+                                    Download PDF Ticket
+                                </MudButton>
+                            </MudCardActions>
+                        </MudCard>
+                    </MudItem>
+                }
+            </MudGrid>
+        }
     }
 </MudContainer>
 
 @code {
-    private List<TicketItem>? _tickets;
+    private OverviewModel? _overview;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await LoadOverviewAsync();
+
+    private async Task LoadOverviewAsync()
     {
-        _tickets = await ApiClient.GetAsync<List<TicketItem>>("/api/my-tickets") ?? new();
+        _overview = await ApiClient.GetAsync<OverviewModel>("/api/my-tickets");
+        if (_overview?.AutoReconciledCount > 0)
+        {
+            Snackbar.Add("Payment verified! Your tickets were automatically activated.", Severity.Success);
+        }
     }
 
+    private async Task CancelPendingAsync(Guid bookingId)
+    {
+        var resp = await ApiClient.DeleteAsync($"/api/bookings/{bookingId}/pending");
+        if (resp.IsSuccessStatusCode)
+        {
+            Snackbar.Add("Pending booking cancelled and seats released.", Severity.Info);
+            await LoadOverviewAsync();
+        }
+    }
 
     private async Task DownloadPdfAsync(Guid ticketId, string seatLabel)
     {
@@ -83,9 +137,7 @@
         }
     }
 
-    
-    public record TicketItem(
-        Guid Id, string EventTitle, DateTime EventStartUtc, string VenueName,
-        string City, string Section, string Row, string SeatNumber,
-        string QrCodePayload, string Status);
+    private record OverviewModel(List<TicketItem> ConfirmedTickets, List<PendingItem> PendingBookings, int AutoReconciledCount);
+    private record PendingItem(Guid BookingId, Guid EventId, string EventTitle, string SeatsSummary, decimal TotalAmount, string Currency, DateTime CreatedAtUtc, bool IsSeatHoldStillActive);
+    private record TicketItem(Guid Id, string EventTitle, DateTime EventStartUtc, string VenueName, string City, string Section, string Row, string SeatNumber, string QrCodePayload, string Status);
 }

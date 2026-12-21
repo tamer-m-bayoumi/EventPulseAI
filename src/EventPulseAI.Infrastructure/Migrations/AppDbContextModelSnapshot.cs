@@ -58,15 +58,19 @@ namespace EventPulseAI.Infrastructure.Migrations
                     b.Property<Guid>("EventId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PaymentIntentId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PaymentProvider")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<decimal>("PlatformFeeAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
-
-                    b.Property<string>("StripePaymentIntentId")
-                        .HasColumnType("text");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 2)
@@ -78,7 +82,7 @@ namespace EventPulseAI.Infrastructure.Migrations
 
                     b.HasIndex("EventId");
 
-                    b.HasIndex("StripePaymentIntentId");
+                    b.HasIndex("PaymentIntentId");
 
                     b.ToTable("Bookings");
                 });

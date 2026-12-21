@@ -12,10 +12,12 @@ using EventPulseAI.Infrastructure.Storage;
 using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Win32;
+using Scalar.AspNetCore;
 using StackExchange.Redis;
 using System.Security.Claims;
 
@@ -82,11 +84,17 @@ builder.Services.AddScoped<ISeatLockService, RedisSeatLockService>();
 builder.Services.AddScoped<ISeatNotificationService, SignalRSeatNotificationService>();
 builder.Services.AddSignalR();
 
-builder.Services.AddScoped<IPaymentService, StripePaymentService>();
+builder.Services.AddScoped<IPaymentGateway, StripePaymentService>();
+builder.Services.AddScoped<IPaymentGatewayFactory, PaymentGatewayFactory>();
+
 builder.Services.AddSingleton<ITicketGeneratorService, TicketGeneratorService>();
 builder.Services.AddScoped<INotificationService, EmailSmsNotificationService>();
 
 builder.Services.AddSingleton<IAiCopilotService, GeminiCopilotService>();
+
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo("/root/.aspnet/DataProtection-Keys"))
+    .SetApplicationName("EventPulseAI");
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -98,6 +106,11 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapScalarApiReference(options =>
+    {
+        options.WithTitle("EventPulse AI — API Reference")
+               .WithTheme(ScalarTheme.Purple);
+    });
 }
 
 app.UseHttpsRedirection();

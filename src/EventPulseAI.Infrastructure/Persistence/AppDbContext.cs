@@ -125,7 +125,7 @@ namespace EventPulseAI.Infrastructure.Persistence
                 entity.HasKey(b => b.Id);
                 entity.Property(b => b.TotalAmount).HasPrecision(18, 2);
                 entity.Property(b => b.PlatformFeeAmount).HasPrecision(18, 2);
-                entity.HasIndex(b => b.StripePaymentIntentId);
+                entity.HasIndex(b => b.PaymentIntentId);
                 entity.HasIndex(b => b.AttendeeAuth0Id);
 
                 entity.HasOne(b => b.Event)

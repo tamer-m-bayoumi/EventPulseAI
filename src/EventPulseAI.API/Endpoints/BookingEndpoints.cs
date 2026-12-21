@@ -26,62 +26,97 @@ namespace EventPulseAI.API.Endpoints
                 return Results.Ok(new { CheckoutUrl = checkoutUrl });
             }).RequireAuthorization();
 
-            // 2. Stripe Webhook Listener (Anonymous — Verified via Stripe-Signature Header)
-            app.MapPost("/api/webhooks/stripe", async (HttpRequest request, IConfiguration config, IMediator mediator) =>
-            {
-                var json = await new StreamReader(request.Body).ReadToEndAsync();
-                var stripeSignature = request.Headers["Stripe-Signature"];
-                var webhookSecret = config["Stripe:WebhookSecret"];
+            // 2. Stripe Webhook Listener (Handles Checkout Completed & Charge Refunded)
+            app.MapPost("/api/webhooks/payments/{provider}",
+                async (string provider, HttpRequest request, IPaymentGatewayFactory gatewayFactory, IMediator mediator) =>
+                {
+                    var rawBody = await new StreamReader(request.Body).ReadToEndAsync();
+                    var headers = request.Headers.ToDictionary(
+                        h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
 
-                Event stripeEvent;
-                try
-                {
-                    stripeEvent = EventUtility.ConstructEvent(json, stripeSignature, webhookSecret, throwOnApiVersionMismatch: false);
-                }
-                catch (StripeException ex)
-                {
-                    return Results.BadRequest($"Webhook signature verification failed: {ex.Message}");
-                }
-
-                if (stripeEvent.Type == EventTypes.CheckoutSessionCompleted)
-                {
-                    var session = stripeEvent.Data.Object as Session;
-                    if (session?.Metadata != null &&
-                        session.Metadata.TryGetValue("booking_id", out var bookingIdStr) &&
-                        Guid.TryParse(bookingIdStr, out var bookingId))
+                    PaymentWebhookResult webhookResult;
+                    try
                     {
-                        await mediator.Send(new FulfillBookingCommand(bookingId, session.PaymentIntentId ?? session.Id));
+                        var gateway = gatewayFactory.GetGateway(provider);
+                        webhookResult = gateway.ParseWebhook(rawBody, headers);
                     }
-                }
+                    catch (Exception ex)
+                    {
+                        return Results.BadRequest($"Webhook verification failed: {ex.Message}");
+                    }
 
-                return Results.Ok();
-            });
+                    switch (webhookResult.Action)
+                    {
+                        case WebhookAction.PaymentSucceeded when webhookResult.BookingId.HasValue:
+                            await mediator.Send(new FulfillBookingCommand(
+                                webhookResult.BookingId.Value, webhookResult.ExternalTransactionId!));
+                            break;
+
+                        case WebhookAction.PaymentRefunded when !string.IsNullOrEmpty(webhookResult.ExternalTransactionId):
+                            await mediator.Send(new ProcessChargeRefundedCommand(webhookResult.ExternalTransactionId));
+                            break;
+                    }
+
+                    return Results.Ok();
+                });
+
+            // 5. Organizer / Admin: Issue Full Refund for a Confirmed Booking
+            app.MapPost("/api/organizer/bookings/{bookingId:guid}/refund",
+                async (Guid bookingId, ClaimsPrincipal user, IMediator mediator) =>
+                {
+                    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+                    var isAdmin = user.IsInRole("PlatformAdmin");
+
+                    var refunded = await mediator.Send(new RefundBookingCommand(bookingId, userId, isAdmin));
+                    return refunded
+                        ? Results.Ok(new { Message = "Refund initiated with Stripe. Seats will reopen automatically." })
+                        : Results.BadRequest(new { Message = "Booking is not eligible for a refund." });
+                }).RequireAuthorization("OrganizerOnly");
+
 
             // 3. Authenticated Buyer: List My Confirmed Tickets
-            app.MapGet("/api/my-tickets", async (ClaimsPrincipal user, IAppDbContext db) =>
-            {
-                var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-                var tickets = await db.Tickets
-                    .AsNoTracking()
-                    .Where(t => t.Booking.AttendeeAuth0Id == userId && t.Booking.Status == BookingStatus.Confirmed)
-                    .OrderByDescending(t => t.Booking.ConfirmedAtUtc)
-                    .Select(t => new
-                    {
-                        t.Id,
-                        EventTitle = t.Event.Title,
-                        EventStartUtc = t.Event.StartTimeUtc,
-                        VenueName = t.Event.Venue.Name,
-                        t.Event.Venue.City,
-                        t.Seat.Section,
-                        t.Seat.Row,
-                        SeatNumber = t.Seat.Number,
-                        t.QrCodePayload,
-                        Status = t.Status.ToString()
-                    })
-                    .ToListAsync();
+            //app.MapGet("/api/my-tickets", async (ClaimsPrincipal user, IAppDbContext db) =>
+            //{
+            //    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            //    var tickets = await db.Tickets
+            //        .AsNoTracking()
+            //        .Where(t => t.Booking.AttendeeAuth0Id == userId && t.Booking.Status == BookingStatus.Confirmed)
+            //        .OrderByDescending(t => t.Booking.ConfirmedAtUtc)
+            //        .Select(t => new
+            //        {
+            //            t.Id,
+            //            EventTitle = t.Event.Title,
+            //            EventStartUtc = t.Event.StartTimeUtc,
+            //            VenueName = t.Event.Venue.Name,
+            //            t.Event.Venue.City,
+            //            t.Seat.Section,
+            //            t.Seat.Row,
+            //            SeatNumber = t.Seat.Number,
+            //            t.QrCodePayload,
+            //            Status = t.Status.ToString()
+            //        })
+            //        .ToListAsync();
 
-                return Results.Ok(tickets);
+            //    return Results.Ok(tickets);
+            //}).RequireAuthorization();
+
+            // 3. Authenticated Buyer: Reconcile Pending Payments & Get My Tickets
+            app.MapGet("/api/my-tickets", async (ClaimsPrincipal user, IMediator mediator) =>
+            {
+                var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+                var overview = await mediator.Send(new GetMyTicketsWithReconciliationQuery(userId));
+                return Results.Ok(overview);
             }).RequireAuthorization();
+
+            // 4. Authenticated Buyer: Cancel Unpaid Pending Booking & Release Seats
+            app.MapDelete("/api/bookings/{bookingId:guid}/pending",
+                async (Guid bookingId, ClaimsPrincipal user, IMediator mediator) =>
+                {
+                    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+                    var cancelled = await mediator.Send(new CancelPendingBookingCommand(bookingId, userId));
+                    return cancelled ? Results.NoContent() : Results.NotFound();
+                }).RequireAuthorization();
+
 
             // 4. Authenticated Buyer: Download Ticket PDF
             app.MapGet("/api/tickets/{ticketId:guid}/pdf", async (

@@ -1,0 +1,43 @@
+services:
+  api:
+    container_name: eventpulse-api
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    ports:
+      - "5080:8080"
+      - "5081:8081"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=https://+:8081;http://+:8080
+      - ASPNETCORE_HTTPS_PORT=5081
+      - ASPNETCORE_Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
+      - ASPNETCORE_Kestrel__Certificates__Default__Password=${DEV_CERT_PASSWORD}
+    volumes:
+      - eventpulse-dpkeys:/root/.aspnet/DataProtection-Keys
+      - ${USER_PROFILE_PATH}/.aspnet/https:/https:ro
+      - ${USER_PROFILE_PATH}/AppData/Roaming/Microsoft/UserSecrets:/root/.microsoft/usersecrets:ro
+
+  web:
+    container_name: eventpulse-web
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    network_mode: host
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=https://+:8081;http://+:8080
+      - ASPNETCORE_HTTPS_PORT=8081
+      - ASPNETCORE_Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
+      - ASPNETCORE_Kestrel__Certificates__Default__Password=${DEV_CERT_PASSWORD}
+      - ApiBaseUrl=https://localhost:5081/
+      - ApiPublicUrl=https://localhost:5081/
+    volumes:
+      - eventpulse-dpkeys:/root/.aspnet/DataProtection-Keys
+      - ${USER_PROFILE_PATH}/.aspnet/https:/https:ro
+      - ${USER_PROFILE_PATH}/AppData/Roaming/Microsoft/UserSecrets:/root/.microsoft/usersecrets:ro
+    depends_on:
+      - api
+
+volumes:
+  eventpulse-dpkeys:
