@@ -22,7 +22,7 @@ namespace EventPulseAI.Application.Common.Interfaces
 
     public record CheckoutSessionCreationResult(string CheckoutUrl, string ExternalSessionId);
 
-    public record PaymentVerificationResult(bool IsPaid, string? ExternalTransactionId);
+    public record PaymentVerificationResult(bool IsPaid, string? ExternalTransactionId, string? CheckoutUrl);
 
     public interface IPaymentGateway
     {

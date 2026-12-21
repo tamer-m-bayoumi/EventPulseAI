@@ -18,7 +18,8 @@ namespace EventPulseAI.Application.Features.Bookings
     decimal TotalAmount,
     string Currency,
     DateTime CreatedAtUtc,
-    bool IsSeatHoldStillActive);
+    bool IsSeatHoldStillActive,
+    string? CheckoutUrl);
 
     public record MyTicketsOverviewDto(
         List<ConfirmedTicketDto> ConfirmedTickets,
@@ -58,24 +59,32 @@ namespace EventPulseAI.Application.Features.Bookings
 
             int reconciledCount = 0;
 
+            var activeCheckoutUrls = new Dictionary<Guid, string?>();
+
             foreach (var pending in pendingBookings)
             {
-                if (string.IsNullOrEmpty(pending.PaymentIntentId)) continue;
+                if (string.IsNullOrEmpty(pending.PaymentIntentId))
+                {
+                    if (pending.CreatedAtUtc < DateTime.UtcNow.AddMinutes(-15))
+                        pending.Status = BookingStatus.Cancelled;
+                    continue;
+                }
 
-                // Active Reconciliation: Check directly with Stripe/Gateway if the session is actually paid
                 var gateway = gatewayFactory.GetGateway(pending.PaymentProvider);
                 var verification = await gateway.VerifyCheckoutSessionAsync(pending.PaymentIntentId, cancellationToken);
 
                 if (verification.IsPaid && !string.IsNullOrEmpty(verification.ExternalTransactionId))
                 {
-                    // Self-heal immediately! Trigger the exact same idempotent fulfillment command
                     await mediator.Send(new FulfillBookingCommand(pending.Id, verification.ExternalTransactionId), cancellationToken);
                     reconciledCount++;
                 }
                 else if (pending.CreatedAtUtc < DateTime.UtcNow.AddMinutes(-15))
                 {
-                    // Auto-expire abandoned checkouts older than 15 minutes
                     pending.Status = BookingStatus.Cancelled;
+                }
+                else
+                {
+                    activeCheckoutUrls[pending.Id] = verification.CheckoutUrl;
                 }
             }
 
@@ -115,7 +124,8 @@ namespace EventPulseAI.Application.Features.Bookings
                     b.TotalAmount,
                     b.Currency,
                     b.CreatedAtUtc,
-                    stillLockedByUser));
+                    stillLockedByUser,
+                    activeCheckoutUrls.GetValueOrDefault(b.Id)));
             }
 
             return new MyTicketsOverviewDto(confirmedTickets, remainingPendingDtos, reconciledCount);

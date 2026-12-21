@@ -34,10 +34,10 @@
                             </MudText>
                         </div>
                         <div class="d-flex gap-2">
-                            @if (p.IsSeatHoldStillActive)
+                            @if (p.IsSeatHoldStillActive && !string.IsNullOrEmpty(p.CheckoutUrl))
                             {
                                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
-                                           OnClick="@(() => Nav.NavigateTo($"/checkout/{p.EventId}"))">
+                                           OnClick="@(() => Nav.NavigateTo(p.CheckoutUrl, forceLoad: true))">
                                     Complete Payment
                                 </MudButton>
                             }
@@ -138,6 +138,6 @@
     }
 
     private record OverviewModel(List<TicketItem> ConfirmedTickets, List<PendingItem> PendingBookings, int AutoReconciledCount);
-    private record PendingItem(Guid BookingId, Guid EventId, string EventTitle, string SeatsSummary, decimal TotalAmount, string Currency, DateTime CreatedAtUtc, bool IsSeatHoldStillActive);
+    private record PendingItem(Guid BookingId, Guid EventId, string EventTitle, string SeatsSummary, decimal TotalAmount, string Currency, DateTime CreatedAtUtc, bool IsSeatHoldStillActive, string? CheckoutUrl);
     private record TicketItem(Guid Id, string EventTitle, DateTime EventStartUtc, string VenueName, string City, string Section, string Row, string SeatNumber, string QrCodePayload, string Status);
 }

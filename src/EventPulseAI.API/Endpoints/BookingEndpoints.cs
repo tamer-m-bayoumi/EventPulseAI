@@ -73,33 +73,6 @@ namespace EventPulseAI.API.Endpoints
                         : Results.BadRequest(new { Message = "Booking is not eligible for a refund." });
                 }).RequireAuthorization("OrganizerOnly");
 
-
-            // 3. Authenticated Buyer: List My Confirmed Tickets
-            //app.MapGet("/api/my-tickets", async (ClaimsPrincipal user, IAppDbContext db) =>
-            //{
-            //    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-            //    var tickets = await db.Tickets
-            //        .AsNoTracking()
-            //        .Where(t => t.Booking.AttendeeAuth0Id == userId && t.Booking.Status == BookingStatus.Confirmed)
-            //        .OrderByDescending(t => t.Booking.ConfirmedAtUtc)
-            //        .Select(t => new
-            //        {
-            //            t.Id,
-            //            EventTitle = t.Event.Title,
-            //            EventStartUtc = t.Event.StartTimeUtc,
-            //            VenueName = t.Event.Venue.Name,
-            //            t.Event.Venue.City,
-            //            t.Seat.Section,
-            //            t.Seat.Row,
-            //            SeatNumber = t.Seat.Number,
-            //            t.QrCodePayload,
-            //            Status = t.Status.ToString()
-            //        })
-            //        .ToListAsync();
-
-            //    return Results.Ok(tickets);
-            //}).RequireAuthorization();
-
             // 3. Authenticated Buyer: Reconcile Pending Payments & Get My Tickets
             app.MapGet("/api/my-tickets", async (ClaimsPrincipal user, IMediator mediator) =>
             {

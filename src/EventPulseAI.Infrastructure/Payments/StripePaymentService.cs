@@ -96,7 +96,7 @@ namespace EventPulseAI.Infrastructure.Payments
         {
             var session = await new SessionService().GetAsync(externalSessionId, cancellationToken: cancellationToken);
             bool isPaid = string.Equals(session.PaymentStatus, "paid", StringComparison.OrdinalIgnoreCase);
-            return new PaymentVerificationResult(isPaid, session.PaymentIntentId ?? session.Id);
+            return new PaymentVerificationResult(isPaid, session.PaymentIntentId ?? session.Id, session.Url);
         }
     }
 }
