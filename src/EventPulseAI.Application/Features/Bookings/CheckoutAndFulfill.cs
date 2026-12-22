@@ -89,20 +89,32 @@ namespace EventPulseAI.Application.Features.Bookings
                 .Select(s => new CheckoutLineItem($"{ev.Title} ({s.Section} - {s.Row}{s.Number})", s.Price, s.Currency))
                 .ToList();
 
-            var checkoutSession = await gateway.CreateCheckoutSessionAsync(
-                booking.Id,
-                ev.Title,
-                request.AttendeeEmail,
-                lineItems,
-                successUrl: $"{request.WebBaseUrl}/my-tickets?bookingId={booking.Id}&success=true",
-                cancelUrl: $"{request.WebBaseUrl}/events/{ev.Id}",
-                cancellationToken);
+            try
+            {
+                var checkoutSession = await gateway.CreateCheckoutSessionAsync(
+                    booking.Id,
+                    ev.Title,
+                    request.AttendeeEmail,
+                    lineItems,
+                    successUrl: $"{request.WebBaseUrl}/my-tickets?bookingId={booking.Id}&success=true",
+                    cancelUrl: $"{request.WebBaseUrl}/events/{ev.Id}",
+                    cancellationToken);
 
-            // Store the temporary session ID (e.g., cs_test_...) so /my-tickets can self-heal if webhook is delayed
-            booking.PaymentIntentId = checkoutSession.ExternalSessionId;
-            await db.SaveChangesAsync(cancellationToken);
+                booking.PaymentIntentId = checkoutSession.ExternalSessionId;
+                await db.SaveChangesAsync(cancellationToken);
 
-            return checkoutSession.CheckoutUrl;
+                return checkoutSession.CheckoutUrl;
+            }
+            catch
+            {
+                booking.Status = BookingStatus.Cancelled;
+                await db.SaveChangesAsync(cancellationToken);
+
+                foreach (var ticket in booking.Tickets)
+                    await lockService.ReleaseSeatLockAsync(request.EventId, ticket.SeatId, request.UserId);
+
+                throw;
+            }
         }
     }
 
@@ -114,7 +126,6 @@ namespace EventPulseAI.Application.Features.Bookings
         ISeatLockService lockService,
         ISeatNotificationService seatNotifier,
         ITicketGeneratorService ticketGenerator,
-        INotificationService notificationService,
         IPaymentGatewayFactory gatewayFactory) : IRequestHandler<FulfillBookingCommand, Unit>
     {
         public async Task<Unit> Handle(FulfillBookingCommand request, CancellationToken cancellationToken)
@@ -127,19 +138,22 @@ namespace EventPulseAI.Application.Features.Bookings
                 .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
 
             // Idempotency check: Ignore duplicate webhook deliveries or already-confirmed orders
-            if (booking is null || booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Refunded)
+            if (booking is null || booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Refunded || booking.Status == BookingStatus.RefundPending)
                 return Unit.Value;
 
             // Compensating Transaction: Auto-refund via original gateway if another buyer purchased any seat mid-checkout
             bool anySeatAlreadySold = booking.Tickets.Any(t => t.Seat.Status == SeatStatus.Sold);
             if (anySeatAlreadySold)
             {
-                booking.Status = BookingStatus.Refunded;
+                booking.Status = BookingStatus.RefundPending;
                 booking.PaymentIntentId = request.ExternalTransactionId;
                 await db.SaveChangesAsync(cancellationToken);
 
                 var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
                 await gateway.RefundPaymentAsync(request.ExternalTransactionId, cancellationToken);
+
+                booking.Status = BookingStatus.Refunded;
+                await db.SaveChangesAsync(cancellationToken);
                 return Unit.Value;
             }
 
@@ -161,20 +175,23 @@ namespace EventPulseAI.Application.Features.Bookings
                 await lockService.ReleaseSeatLockAsync(booking.EventId, ticket.SeatId, booking.AttendeeAuth0Id);
                 await seatNotifier.NotifySeatStatusChangedAsync(booking.EventId, ticket.SeatId, "Sold", null);
 
-                var pdfBytes = ticketGenerator.GenerateTicketPdf(ticket, booking.Event, ticket.Seat, booking);
-                await notificationService.SendTicketEmailAsync(
-                    booking.AttendeeEmail,
-                    booking.AttendeeName,
-                    booking.Event.Title,
-                    pdfBytes,
-                    $"Ticket-{ticket.Seat.Row}{ticket.Seat.Number}.pdf");
+                db.OutboxMessages.Add(new OutboxMessage
+                {
+                    BookingId = booking.Id,
+                    TicketId = ticket.Id,
+                    MessageType = "SendTicketEmail",
+                    Payload = ticket.Id.ToString()
+                });
             }
 
-            await notificationService.SendBookingSmsAsync(
-                booking.AttendeePhone,
-                booking.AttendeeName,
-                booking.Event.Title,
-                booking.Tickets.Count);
+            db.OutboxMessages.Add(new OutboxMessage
+            {
+                BookingId = booking.Id,
+                MessageType = "SendBookingSms",
+                Payload = booking.Id.ToString()
+            });
+
+            await db.SaveChangesAsync(cancellationToken);
 
             return Unit.Value;
         }

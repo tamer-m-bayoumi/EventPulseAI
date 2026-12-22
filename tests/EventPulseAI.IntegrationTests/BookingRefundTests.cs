@@ -187,7 +187,6 @@ namespace EventPulseAI.IntegrationTests
                 new NoOpSeatLockService(),
                 new SpySeatNotifier(),
                 new StubTicketGenerator(),
-                new NoOpNotificationService(),
                 new FakePaymentGatewayFactory(fakeGateway));
 
             // Act

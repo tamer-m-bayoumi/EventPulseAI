@@ -25,7 +25,7 @@ namespace EventPulseAI.Application.Features.Bookings
                 .Include(b => b.Tickets)
                 .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
 
-            if (booking is null || booking.Status != BookingStatus.Confirmed || string.IsNullOrEmpty(booking.PaymentIntentId))
+            if (booking is null || (booking.Status != BookingStatus.Confirmed && booking.Status != BookingStatus.RefundPending) || string.IsNullOrEmpty(booking.PaymentIntentId))
                 return false;
 
             // Verify ownership unless caller is PlatformAdmin
@@ -36,11 +36,25 @@ namespace EventPulseAI.Application.Features.Bookings
             if (booking.Tickets.Any(t => t.Status == TicketStatus.CheckedIn))
                 throw new InvalidOperationException("Cannot refund a booking after tickets have been checked in.");
 
-            // Resolve the exact payment gateway (e.g., "Stripe", "PayTabs", "Tabby") that processed this order
-            var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
-            await gateway.RefundPaymentAsync(booking.PaymentIntentId, cancellationToken);
+            // Prevent duplicate refund requests and retain an auditable state during provider initiation
+            if (booking.Status == BookingStatus.RefundPending)
+                return true;
 
-            return true;
+            booking.Status = BookingStatus.RefundPending;
+            await db.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
+                await gateway.RefundPaymentAsync(booking.PaymentIntentId, cancellationToken);
+                return true;
+            }
+            catch
+            {
+                booking.Status = BookingStatus.Confirmed;
+                await db.SaveChangesAsync(cancellationToken);
+                throw;
+            }
         }
     }
 

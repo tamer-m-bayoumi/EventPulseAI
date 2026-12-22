@@ -35,17 +35,18 @@ namespace EventPulseAI.Infrastructure.Caching
         public async Task<bool> ReleaseSeatLockAsync(Guid eventId, Guid seatId, string userId)
         {
             var key = GetSeatKey(eventId, seatId);
-            var currentOwner = await _db.StringGetAsync(key);
+            const string releaseScript = @"
+                if redis.call('GET', KEYS[1]) == ARGV[1] then
+                    redis.call('DEL', KEYS[1])
+                    redis.call('SREM', KEYS[2], ARGV[2])
+                    return 1
+                end
+                return 0";
 
-            // Only allow the user who holds the lock to release it
-            if (currentOwner.HasValue && currentOwner == userId)
-            {
-                await _db.KeyDeleteAsync(key);
-                await _db.SetRemoveAsync(GetEventSetKey(eventId), seatId.ToString());
-                return true;
-            }
-
-            return false;
+            var result = await _db.ScriptEvaluateAsync(releaseScript,
+                new RedisKey[] { key, GetEventSetKey(eventId) },
+                new RedisValue[] { userId, seatId.ToString() });
+            return (int)result == 1;
         }
 
         public async Task<Dictionary<Guid, string>> GetActiveLocksForEventAsync(Guid eventId)
@@ -53,21 +54,33 @@ namespace EventPulseAI.Infrastructure.Caching
             var result = new Dictionary<Guid, string>();
             var setKey = GetEventSetKey(eventId);
             var seatMembers = await _db.SetMembersAsync(setKey);
+            var staleMembers = new List<RedisValue>();
 
-            foreach (var member in seatMembers)
+            var seatIds = seatMembers
+                .Select(member => Guid.TryParse(member.ToString(), out var seatId) ? seatId : (Guid?)null)
+                .Where(seatId => seatId.HasValue)
+                .Select(seatId => seatId!.Value)
+                .ToList();
+
+            if (seatIds.Count == 0) return result;
+
+            var keys = seatIds.Select(seatId => (RedisKey)GetSeatKey(eventId, seatId)).ToArray();
+            var owners = await _db.StringGetAsync(keys);
+
+            for (int i = 0; i < seatIds.Count; i++)
             {
-                if (!Guid.TryParse(member.ToString(), out var seatId)) continue;
-
-                var owner = await _db.StringGetAsync(GetSeatKey(eventId, seatId));
-                if (owner.HasValue)
-                {
-                    result[seatId] = owner.ToString();
-                }
+                if (owners[i].HasValue)
+                    result[seatIds[i]] = owners[i].ToString();
                 else
-                {
-                    // Clean up expired TTL seat ID from the tracking set lazily
-                    await _db.SetRemoveAsync(setKey, member);
-                }
+                    staleMembers.Add(seatIds[i].ToString());
+            }
+
+            if (staleMembers.Count > 0)
+            {
+                var batch = _db.CreateBatch();
+                foreach (var staleMember in staleMembers)
+                    _ = batch.SetRemoveAsync(setKey, staleMember);
+                batch.Execute();
             }
 
             return result;

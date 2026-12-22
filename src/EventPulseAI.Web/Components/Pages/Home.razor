@@ -9,7 +9,7 @@
 <MudContainer MaxWidth="MaxWidth.Large" Class="mt-6 mb-12">
 
     @* 1. HERO & AI SEMANTIC SEARCH SECTION *@
-    <MudPaper Elevation="3" Class="pa-8 mb-8 rounded-xl" Style="background: linear-gradient(135deg, #1E1B4B 0%, #312E81 100%); color: white;">
+    <MudPaper Elevation="0" Class="pa-8 mb-8 rounded-xl hero-gradient" Style="color: white;">
         <MudText Typo="Typo.h3" GutterBottom="true" Style="font-weight: 700;">
             Discover Live Events with AI
         </MudText>
@@ -97,8 +97,9 @@
             {
                 <MudItem xs="12" sm="6" md="4">
                     <MudCard Elevation="2" Class="rounded-lg h-100 d-flex flex-column">
-                        <MudCardMedia Image="@(string.IsNullOrEmpty(ev.BannerUrl) ? "https://placehold.co" : ev.BannerUrl)"
-                                      Height="190" />
+                        <MudCardMedia Image="@(string.IsNullOrEmpty(ev.BannerUrl) ? "/images/event-placeholder.svg" : ev.BannerUrl)"
+                                      Height="190"
+                                      Class="event-card-media" />
                         <MudCardContent Class="flex-grow-1">
                             <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Class="mb-2">
                                 @ev.Category

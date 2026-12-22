@@ -1,9 +1,4 @@
 ﻿using EventPulseAI.Domain.Entities;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventPulseAI.Application.Common.Interfaces
@@ -16,6 +11,7 @@ namespace EventPulseAI.Application.Common.Interfaces
         DbSet<Seat> Seats { get; }
         DbSet<Booking> Bookings { get; }
         DbSet<Ticket> Tickets { get; }
+        DbSet<OutboxMessage> OutboxMessages { get; }
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     }
 }

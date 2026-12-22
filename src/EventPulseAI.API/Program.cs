@@ -91,6 +91,7 @@ builder.Services.AddSingleton<ITicketGeneratorService, TicketGeneratorService>()
 builder.Services.AddScoped<INotificationService, EmailSmsNotificationService>();
 
 builder.Services.AddSingleton<IAiCopilotService, GeminiCopilotService>();
+builder.Services.AddHostedService<OutboxProcessorService>();
 
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/root/.aspnet/DataProtection-Keys"))
@@ -128,10 +129,23 @@ app.UseExceptionHandler(exceptionApp =>
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             var errors = validationException.Errors
                 .GroupBy(e => e.PropertyName)
-                .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
+                .ToDictionary(e => e.Key, e => e.Select(error => error.ErrorMessage).ToArray());
 
-            await context.Response.WriteAsJsonAsync(new { Title = "Validation Failed", Errors = errors });
+            await context.Response.WriteAsJsonAsync(new
+            {
+                Status = 400,
+                Title = "Validation failed",
+                Errors = errors
+            });
+            return;
         }
+
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            Status = 500,
+            Title = "An unexpected server error occurred"
+        });
     });
 });
 

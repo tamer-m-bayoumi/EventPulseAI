@@ -84,6 +84,8 @@ namespace EventPulseAI.Infrastructure.Migrations
 
                     b.HasIndex("PaymentIntentId");
 
+                    b.HasIndex("AttendeeAuth0Id", "Status", "CreatedAtUtc");
+
                     b.ToTable("Bookings");
                 });
 
@@ -142,6 +144,10 @@ namespace EventPulseAI.Infrastructure.Migrations
 
                     b.HasIndex("VenueId");
 
+                    b.HasIndex("Status", "StartTimeUtc");
+
+                    b.HasIndex("Status", "Category", "StartTimeUtc");
+
                     b.ToTable("Events");
                 });
 
@@ -180,6 +186,52 @@ namespace EventPulseAI.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Organizers");
+                });
+
+            modelBuilder.Entity("EventPulseAI.Domain.Entities.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text");
+
+                    b.Property<string>("MessageType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("NextAttemptUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "NextAttemptUtc");
+
+                    b.ToTable("OutboxMessages");
                 });
 
             modelBuilder.Entity("EventPulseAI.Domain.Entities.Seat", b =>
@@ -222,6 +274,8 @@ namespace EventPulseAI.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EventId", "Status");
 
                     b.HasIndex("EventId", "Section", "Row", "Number")
                         .IsUnique();

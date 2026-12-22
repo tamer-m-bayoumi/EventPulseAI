@@ -20,6 +20,7 @@ namespace EventPulseAI.Infrastructure.Persistence
         public DbSet<Seat> Seats => Set<Seat>();
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<Ticket> Tickets => Set<Ticket>();
+        public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -95,6 +96,9 @@ namespace EventPulseAI.Infrastructure.Persistence
                       .WithMany(v => v.Events)
                       .HasForeignKey(e => e.VenueId)
                       .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(e => new { e.Status, e.StartTimeUtc });
+                entity.HasIndex(e => new { e.Status, e.Category, e.StartTimeUtc });
             });
 
             // Seat Configuration (with PostgreSQL xmin Concurrency Token)
@@ -117,6 +121,8 @@ namespace EventPulseAI.Infrastructure.Persistence
                       .WithMany(e => e.Seats)
                       .HasForeignKey(s => s.EventId)
                       .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(s => new { s.EventId, s.Status });
             });
 
             // Booking Configuration
@@ -127,6 +133,7 @@ namespace EventPulseAI.Infrastructure.Persistence
                 entity.Property(b => b.PlatformFeeAmount).HasPrecision(18, 2);
                 entity.HasIndex(b => b.PaymentIntentId);
                 entity.HasIndex(b => b.AttendeeAuth0Id);
+                entity.HasIndex(b => new { b.AttendeeAuth0Id, b.Status, b.CreatedAtUtc });
 
                 entity.HasOne(b => b.Event)
                       .WithMany(e => e.Bookings)
@@ -149,6 +156,14 @@ namespace EventPulseAI.Infrastructure.Persistence
                       .WithMany()
                       .HasForeignKey(t => t.SeatId)
                       .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<OutboxMessage>(entity =>
+            {
+                entity.HasKey(m => m.Id);
+                entity.Property(m => m.MessageType).HasMaxLength(100).IsRequired();
+                entity.Property(m => m.Payload).IsRequired();
+                entity.HasIndex(m => new { m.Status, m.NextAttemptUtc });
             });
         }
     }

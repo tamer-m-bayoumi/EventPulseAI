@@ -26,7 +26,8 @@ namespace EventPulseAI.Domain.Enums
         PendingPayment = 0,
         Confirmed = 1,
         Cancelled = 2,
-        Refunded = 3
+        Refunded = 3,
+        RefundPending = 4
     }
 
     public enum TicketStatus
@@ -34,5 +35,13 @@ namespace EventPulseAI.Domain.Enums
         Valid = 0,
         CheckedIn = 1,
         Revoked = 2
+    }
+
+    public enum OutboxStatus
+    {
+        Pending = 0,
+        Processing = 1,
+        Completed = 2,
+        Failed = 3
     }
 }
