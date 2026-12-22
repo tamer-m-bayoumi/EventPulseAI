@@ -212,7 +212,7 @@ namespace EventPulseAI.IntegrationTests
                 Task.FromResult(new CheckoutSessionCreationResult("https://checkout.test", "cs_test_1"));
 
             public Task<PaymentVerificationResult> VerifyCheckoutSessionAsync(string externalSessionId, CancellationToken cancellationToken = default) =>
-                Task.FromResult(new PaymentVerificationResult(false, null));
+                Task.FromResult(new PaymentVerificationResult(false, null, null));
 
             public Task RefundPaymentAsync(string externalTransactionId, CancellationToken cancellationToken = default)
             {

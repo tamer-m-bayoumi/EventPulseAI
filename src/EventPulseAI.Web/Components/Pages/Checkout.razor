@@ -1,9 +1,11 @@
 ﻿@page "/checkout/{EventId:guid}"
 @attribute [Authorize]
-@using EventPulseAI.Web.Services
+@using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using MudBlazor
 @inject EventPulseApiClient ApiClient
+@inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 
@@ -15,7 +17,7 @@
             Confirm Your Booking
         </MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-            Enter your contact details below to receive your QR e-ticket via email and optional SMS reminder.
+            Verify your contact details below to receive your QR e-ticket via email and optional SMS reminder.
         </MudText>
 
         <MudTextField @bind-Value="_name" Label="Full Name" Variant="Variant.Outlined" Required="true" Class="mb-4" />
@@ -41,6 +43,33 @@
     private string _email = string.Empty;
     private string? _phone;
     private bool _isRedirecting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            _email = user.FindFirst(ClaimTypes.Email)?.Value
+                  ?? user.FindFirst("email")?.Value
+                  ?? string.Empty;
+
+            _name = user.FindFirst(ClaimTypes.Name)?.Value
+                 ?? user.FindFirst("name")?.Value
+                 ?? user.Identity.Name
+                 ?? string.Empty;
+
+            // Avoid pre-filling the Name box with the raw email address if Auth0 defaulted Name to Email
+            if (string.Equals(_name, _email, StringComparison.OrdinalIgnoreCase))
+            {
+                _name = _email.Split('@')[0];
+            }
+
+            _phone = user.FindFirst(ClaimTypes.MobilePhone)?.Value
+                  ?? user.FindFirst("phone_number")?.Value;
+        }
+    }
 
     private async Task StartStripeCheckoutAsync()
     {
