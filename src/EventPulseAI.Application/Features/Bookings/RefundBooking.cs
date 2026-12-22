@@ -25,8 +25,14 @@ namespace EventPulseAI.Application.Features.Bookings
                 .Include(b => b.Tickets)
                 .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
 
-            if (booking is null || (booking.Status != BookingStatus.Confirmed && booking.Status != BookingStatus.RefundPending) || string.IsNullOrEmpty(booking.PaymentIntentId))
+            if (booking is null)
                 return false;
+
+            if (booking.Status is not (BookingStatus.Confirmed or BookingStatus.RefundPending) ||
+                string.IsNullOrWhiteSpace(booking.PaymentIntentId))
+            {
+                return false;
+            }
 
             // Verify ownership unless caller is PlatformAdmin
             if (!request.IsAdmin && booking.Event.Organizer.Auth0UserId != request.RequestedByAuth0UserId)

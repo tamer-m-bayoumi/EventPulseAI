@@ -73,9 +73,16 @@ namespace EventPulseAI.Application.Features.Bookings
                 var gateway = gatewayFactory.GetGateway(pending.PaymentProvider);
                 var verification = await gateway.VerifyCheckoutSessionAsync(pending.PaymentIntentId, cancellationToken);
 
-                if (verification.IsPaid && !string.IsNullOrEmpty(verification.ExternalTransactionId))
+                if (verification.IsPaid &&
+                    !string.IsNullOrEmpty(verification.ExternalTransactionId))
                 {
-                    await mediator.Send(new FulfillBookingCommand(pending.Id, verification.ExternalTransactionId), cancellationToken);
+                    await mediator.Send(
+                        new FulfillBookingCommand(
+                            pending.Id,
+                            verification.ExternalTransactionId),
+                        cancellationToken);
+
+                    pending.Status = BookingStatus.Confirmed;
                     reconciledCount++;
                 }
                 else if (pending.CreatedAtUtc < DateTime.UtcNow.AddMinutes(-15))
