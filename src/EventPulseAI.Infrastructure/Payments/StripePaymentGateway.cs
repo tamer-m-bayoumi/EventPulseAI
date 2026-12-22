@@ -10,13 +10,13 @@ using System.Threading.Tasks;
 
 namespace EventPulseAI.Infrastructure.Payments
 {
-    public class StripePaymentService : IPaymentGateway
+    public class StripePaymentGateway : IPaymentGateway
     {
         private readonly string _webhookSecret;
 
         public string ProviderName => "Stripe";
 
-        public StripePaymentService(IConfiguration configuration)
+        public StripePaymentGateway(IConfiguration configuration)
         {
             StripeConfiguration.ApiKey = configuration["Stripe:SecretKey"]
                 ?? throw new InvalidOperationException("Stripe:SecretKey is missing.");

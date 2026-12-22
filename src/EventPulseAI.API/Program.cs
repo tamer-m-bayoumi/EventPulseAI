@@ -84,7 +84,7 @@ builder.Services.AddScoped<ISeatLockService, RedisSeatLockService>();
 builder.Services.AddScoped<ISeatNotificationService, SignalRSeatNotificationService>();
 builder.Services.AddSignalR();
 
-builder.Services.AddScoped<IPaymentGateway, StripePaymentService>();
+builder.Services.AddScoped<IPaymentGateway, StripePaymentGateway>();
 builder.Services.AddScoped<IPaymentGatewayFactory, PaymentGatewayFactory>();
 
 builder.Services.AddSingleton<ITicketGeneratorService, TicketGeneratorService>();
