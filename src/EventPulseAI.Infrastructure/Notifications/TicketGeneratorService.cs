@@ -2,6 +2,7 @@
 using EventPulseAI.Domain.Entities;
 using Microsoft.Extensions.Configuration;
 using QRCoder;
+using QuestPDF.Drawing;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -16,12 +17,14 @@ namespace EventPulseAI.Infrastructure.Notifications
 {
     public class TicketGeneratorService : ITicketGeneratorService
     {
+        private static readonly Lazy<string> TicketFontFamily = new(RegisterArabicFont);
         private readonly byte[] _hmacSecret;
 
         public TicketGeneratorService(IConfiguration configuration)
         {
             // Configure QuestPDF Community License (Free for personal/portfolio & <$1M revenue)
             QuestPDF.Settings.License = LicenseType.Community;
+            _ = TicketFontFamily.Value;
 
             var secret = configuration["Security:QrSigningSecret"]
                 ?? "EventPulse-Default-Fallback-Secret-2026!";
@@ -51,6 +54,33 @@ namespace EventPulseAI.Infrastructure.Notifications
                 Encoding.UTF8.GetBytes(expectedPayload));
         }
 
+        private static string RegisterArabicFont()
+        {
+            var fontDirectory = OperatingSystem.IsWindows()
+                ? Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
+                : "/usr/share/fonts";
+            var fontFiles = Directory.Exists(fontDirectory)
+                ? Directory.EnumerateFiles(fontDirectory, "*", SearchOption.AllDirectories)
+                    .Where(path => (path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) ||
+                                    path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase)) &&
+                                   (OperatingSystem.IsWindows()
+                                       ? Path.GetFileName(path).StartsWith("arial", StringComparison.OrdinalIgnoreCase)
+                                       : Path.GetFileName(path).Contains("arabic", StringComparison.OrdinalIgnoreCase)))
+                    .ToList()
+                : new List<string>();
+
+            foreach (var fontFile in fontFiles)
+            {
+                using var stream = File.OpenRead(fontFile);
+                FontManager.RegisterFont(stream);
+            }
+
+            if (fontFiles.Count == 0)
+                throw new InvalidOperationException("An Arabic-capable font is required to generate ticket PDFs.");
+
+            return OperatingSystem.IsWindows() ? "Arial" : "Noto Sans Arabic";
+        }
+
         public byte[] GenerateTicketPdf(Ticket ticket, Event ev, Seat seat, Booking booking)
         {
             // 1. Render PNG QR Code bytes using QRCoder
@@ -66,7 +96,7 @@ namespace EventPulseAI.Infrastructure.Notifications
                 {
                     page.Size(PageSizes.A5.Landscape());
                     page.Margin(20);
-                    page.DefaultTextStyle(x => x.FontSize(11));
+                    page.DefaultTextStyle(x => x.FontFamily(TicketFontFamily.Value).FontSize(11));
 
                     page.Content().Border(2).BorderColor(Colors.Indigo.Darken3).Padding(20).Row(row =>
                     {

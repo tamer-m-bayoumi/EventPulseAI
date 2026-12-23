@@ -162,7 +162,6 @@ namespace EventPulseAI.Infrastructure.Persistence
             {
                 entity.HasKey(m => m.Id);
                 entity.Property(m => m.MessageType).HasMaxLength(100).IsRequired();
-                entity.Property(m => m.Payload).IsRequired();
                 entity.HasIndex(m => new { m.Status, m.NextAttemptUtc });
             });
         }

@@ -185,7 +185,6 @@ namespace EventPulseAI.Application.Features.Bookings
                         BookingId = booking.Id,
                         TicketId = ticket.Id,
                         MessageType = "SendTicketEmail",
-                        Payload = ticket.Id.ToString()
                     });
                 }
 
@@ -193,7 +192,6 @@ namespace EventPulseAI.Application.Features.Bookings
                 {
                     BookingId = booking.Id,
                     MessageType = "SendBookingSms",
-                    Payload = booking.Id.ToString()
                 });
 
                 await db.SaveChangesAsync(cancellationToken);
