@@ -48,7 +48,6 @@ namespace EventPulseAI.Application.Common.Interfaces
 
     public interface IPaymentGatewayFactory
     {
-        IPaymentGateway GetDefaultGateway();
-        IPaymentGateway GetGateway(string providerName);
+        IPaymentGateway GetGateway(string? providerName = null);
     }
 }

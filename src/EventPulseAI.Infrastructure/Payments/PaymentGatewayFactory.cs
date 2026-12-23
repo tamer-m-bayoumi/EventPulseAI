@@ -12,14 +12,10 @@ namespace EventPulseAI.Infrastructure.Payments
         IEnumerable<IPaymentGateway> gateways,
         IConfiguration configuration) : IPaymentGatewayFactory
     {
-        public IPaymentGateway GetDefaultGateway()
+        public IPaymentGateway GetGateway(string? providerName = null)
         {
-            var defaultProvider = configuration["Payments:DefaultProvider"] ?? "Stripe";
-            return GetGateway(defaultProvider);
-        }
+            providerName ??= configuration["Payments:DefaultProvider"] ?? "Stripe";
 
-        public IPaymentGateway GetGateway(string providerName)
-        {
             return gateways.FirstOrDefault(g =>
                        g.ProviderName.Equals(providerName, StringComparison.OrdinalIgnoreCase))
                    ?? throw new InvalidOperationException($"Payment provider '{providerName}' is not registered.");

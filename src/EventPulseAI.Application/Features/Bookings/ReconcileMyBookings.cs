@@ -82,8 +82,16 @@ namespace EventPulseAI.Application.Features.Bookings
                             verification.ExternalTransactionId),
                         cancellationToken);
 
-                    pending.Status = BookingStatus.Confirmed;
-                    reconciledCount++;
+                    var fulfillmentStatus = await db.Bookings
+                        .AsNoTracking()
+                        .Where(b => b.Id == pending.Id)
+                        .Select(b => b.Status)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    pending.Status = fulfillmentStatus;
+
+                    if (fulfillmentStatus is not (BookingStatus.Refunded or BookingStatus.RefundPending))
+                        reconciledCount++;
                 }
                 else if (pending.CreatedAtUtc < DateTime.UtcNow.AddMinutes(-15))
                 {

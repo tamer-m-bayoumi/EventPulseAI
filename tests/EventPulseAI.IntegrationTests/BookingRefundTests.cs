@@ -4,6 +4,7 @@ using EventPulseAI.Domain.Entities;
 using EventPulseAI.Domain.Enums;
 using EventPulseAI.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -187,7 +188,8 @@ namespace EventPulseAI.IntegrationTests
                 new NoOpSeatLockService(),
                 new SpySeatNotifier(),
                 new StubTicketGenerator(),
-                new FakePaymentGatewayFactory(fakeGateway));
+                new FakePaymentGatewayFactory(fakeGateway),
+                NullLogger<FulfillBookingHandler>.Instance);
 
             // Act
             await handler.Handle(new FulfillBookingCommand(lateBooking.Id, "pi_late_payment_888"), CancellationToken.None);

@@ -3,6 +3,7 @@ using EventPulseAI.Domain.Entities;
 using EventPulseAI.Domain.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -48,9 +49,7 @@ namespace EventPulseAI.Application.Features.Bookings
                 throw new InvalidOperationException("Your seat hold has expired or no seats are selected.");
 
             // Resolve requested payment gateway (e.g., "Stripe", "PayTabs", "Tabby") or default
-            var gateway = string.IsNullOrWhiteSpace(request.PaymentProvider)
-                ? gatewayFactory.GetDefaultGateway()
-                : gatewayFactory.GetGateway(request.PaymentProvider);
+            var gateway = gatewayFactory.GetGateway(request.PaymentProvider);
 
             var totalAmount = selectedSeats.Sum(s => s.Price);
             var platformFee = Math.Round(totalAmount * 0.05m, 2); // 5% platform commission
@@ -126,74 +125,124 @@ namespace EventPulseAI.Application.Features.Bookings
         ISeatLockService lockService,
         ISeatNotificationService seatNotifier,
         ITicketGeneratorService ticketGenerator,
-        IPaymentGatewayFactory gatewayFactory) : IRequestHandler<FulfillBookingCommand, Unit>
+        IPaymentGatewayFactory gatewayFactory,
+        ILogger<FulfillBookingHandler> logger) : IRequestHandler<FulfillBookingCommand, Unit>
     {
         public async Task<Unit> Handle(FulfillBookingCommand request, CancellationToken cancellationToken)
         {
-            var booking = await db.Bookings
-                .Include(b => b.Event)
-                    .ThenInclude(e => e.Venue)
-                .Include(b => b.Tickets)
-                    .ThenInclude(t => t.Seat)
-                .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
+            Booking? booking = null;
+            bool confirmationPersisted = false;
 
-            // Idempotency check: Ignore duplicate webhook deliveries or already-confirmed orders
-            if (booking is null || booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Refunded || booking.Status == BookingStatus.RefundPending)
-                return Unit.Value;
-
-            // Compensating Transaction: Auto-refund via original gateway if another buyer purchased any seat mid-checkout
-            bool anySeatAlreadySold = booking.Tickets.Any(t => t.Seat.Status == SeatStatus.Sold);
-            if (anySeatAlreadySold)
+            try
             {
-                booking.Status = BookingStatus.RefundPending;
+                booking = await db.Bookings
+                    .Include(b => b.Event)
+                        .ThenInclude(e => e.Venue)
+                    .Include(b => b.Tickets)
+                        .ThenInclude(t => t.Seat)
+                    .FirstOrDefaultAsync(b => b.Id == request.BookingId, cancellationToken);
+
+                // Idempotency check: Ignore duplicate confirmed/refunded orders.
+                if (booking is null || booking.Status == BookingStatus.Confirmed || booking.Status == BookingStatus.Refunded || booking.Status == BookingStatus.RefundPending)
+                    return Unit.Value;
+
+                // Compensating Transaction: refund if another buyer purchased any seat mid-checkout.
+                bool anySeatAlreadySold = booking.Tickets.Any(t => t.Seat.Status == SeatStatus.Sold);
+                if (anySeatAlreadySold)
+                {
+                    booking.Status = BookingStatus.RefundPending;
+                    booking.PaymentIntentId = request.ExternalTransactionId;
+                    await db.SaveChangesAsync(cancellationToken);
+
+                    var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
+                    await gateway.RefundPaymentAsync(request.ExternalTransactionId, cancellationToken);
+
+                    booking.Status = BookingStatus.Refunded;
+                    await db.SaveChangesAsync(cancellationToken);
+                    return Unit.Value;
+                }
+
+                booking.Status = BookingStatus.Confirmed;
                 booking.PaymentIntentId = request.ExternalTransactionId;
+                booking.ConfirmedAtUtc = DateTime.UtcNow;
+
+                foreach (var ticket in booking.Tickets)
+                {
+                    ticket.Seat.Status = SeatStatus.Sold;
+                    ticket.QrCodePayload = ticketGenerator.GenerateSignedQrPayload(ticket.Id, booking.EventId);
+                }
+
                 await db.SaveChangesAsync(cancellationToken);
+                confirmationPersisted = true;
 
-                var gateway = gatewayFactory.GetGateway(booking.PaymentProvider);
-                await gateway.RefundPaymentAsync(request.ExternalTransactionId, cancellationToken);
+                foreach (var ticket in booking.Tickets)
+                {
+                    await lockService.ReleaseSeatLockAsync(booking.EventId, ticket.SeatId, booking.AttendeeAuth0Id);
+                    await seatNotifier.NotifySeatStatusChangedAsync(booking.EventId, ticket.SeatId, "Sold", null);
 
-                booking.Status = BookingStatus.Refunded;
-                await db.SaveChangesAsync(cancellationToken);
-                return Unit.Value;
-            }
-
-            booking.Status = BookingStatus.Confirmed;
-            booking.PaymentIntentId = request.ExternalTransactionId;
-            booking.ConfirmedAtUtc = DateTime.UtcNow;
-
-            foreach (var ticket in booking.Tickets)
-            {
-                ticket.Seat.Status = SeatStatus.Sold;
-                ticket.QrCodePayload = ticketGenerator.GenerateSignedQrPayload(ticket.Id, booking.EventId);
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-
-            // Release temporary Redis locks, broadcast "Sold" via SignalR, and email PDF tickets
-            foreach (var ticket in booking.Tickets)
-            {
-                await lockService.ReleaseSeatLockAsync(booking.EventId, ticket.SeatId, booking.AttendeeAuth0Id);
-                await seatNotifier.NotifySeatStatusChangedAsync(booking.EventId, ticket.SeatId, "Sold", null);
+                    db.OutboxMessages.Add(new OutboxMessage
+                    {
+                        BookingId = booking.Id,
+                        TicketId = ticket.Id,
+                        MessageType = "SendTicketEmail",
+                        Payload = ticket.Id.ToString()
+                    });
+                }
 
                 db.OutboxMessages.Add(new OutboxMessage
                 {
                     BookingId = booking.Id,
-                    TicketId = ticket.Id,
-                    MessageType = "SendTicketEmail",
-                    Payload = ticket.Id.ToString()
+                    MessageType = "SendBookingSms",
+                    Payload = booking.Id.ToString()
                 });
+
+                await db.SaveChangesAsync(cancellationToken);
+                return Unit.Value;
             }
-
-            db.OutboxMessages.Add(new OutboxMessage
+            catch (Exception ex)
             {
-                BookingId = booking.Id,
-                MessageType = "SendBookingSms",
-                Payload = booking.Id.ToString()
-            });
+                logger.LogError(ex,
+                    "Failed to fulfill booking {BookingId} for external transaction {ExternalTransactionId}",
+                    request.BookingId,
+                    request.ExternalTransactionId);
 
-            await db.SaveChangesAsync(cancellationToken);
+                if (booking is not null && booking.Status == BookingStatus.RefundPending)
+                {
+                    booking.Status = BookingStatus.PendingPayment;
 
-            return Unit.Value;
+                    try
+                    {
+                        await db.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (Exception rollbackException)
+                    {
+                        logger.LogCritical(rollbackException,
+                            "Failed to roll back refund-pending booking {BookingId} after refund initiation failure",
+                            request.BookingId);
+                    }
+                }
+
+                if (booking is not null && !confirmationPersisted && booking.Status == BookingStatus.Confirmed)
+                {
+                    booking.Status = BookingStatus.PendingPayment;
+
+                    foreach (var ticket in booking.Tickets)
+                        ticket.Seat.Status = SeatStatus.Available;
+
+                    try
+                    {
+                        await db.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (Exception rollbackException)
+                    {
+                        logger.LogCritical(rollbackException,
+                            "Failed to roll back booking {BookingId} after fulfillment failure",
+                            request.BookingId);
+                    }
+                }
+
+                throw;
+            }
         }
     }
 }
