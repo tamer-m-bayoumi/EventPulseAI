@@ -46,7 +46,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Audience = auth0Audience;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            NameClaimType = ClaimTypes.NameIdentifier,
+            NameClaimType = ClaimTypes.Name,
             // Maps Auth0's custom roles array directly into .NET [Authorize(Roles = "...")]
             RoleClaimType = "https://eventpulse.com"
         };

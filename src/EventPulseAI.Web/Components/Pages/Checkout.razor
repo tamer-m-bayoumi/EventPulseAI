@@ -58,7 +58,12 @@
 
             _name = user.FindFirst(ClaimTypes.Name)?.Value
                  ?? user.FindFirst("name")?.Value
-                 ?? user.Identity.Name
+                 ?? user.FindFirst("nickname")?.Value
+                 ?? string.Join(" ", new[]
+                 {
+                     user.FindFirst("given_name")?.Value,
+                     user.FindFirst("family_name")?.Value
+                 }.Where(value => !string.IsNullOrWhiteSpace(value)))
                  ?? string.Empty;
 
             // Avoid pre-filling the Name box with the raw email address if Auth0 defaulted Name to Email

@@ -17,7 +17,10 @@ namespace EventPulseAI.API.Endpoints
             app.MapPost("/api/bookings/checkout", async (CheckoutRequestDto dto, ClaimsPrincipal user, IMediator mediator) =>
             {
                 var userId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
-                var name = user.Identity?.Name ?? dto.AttendeeName;
+                var name = user.FindFirstValue(ClaimTypes.Name)
+                    ?? user.FindFirstValue("name")
+                    ?? user.FindFirstValue("nickname")
+                    ?? dto.AttendeeName;
                 var email = user.FindFirstValue(ClaimTypes.Email) ?? dto.AttendeeEmail;
 
                 var checkoutUrl = await mediator.Send(new CreateCheckoutCommand(
