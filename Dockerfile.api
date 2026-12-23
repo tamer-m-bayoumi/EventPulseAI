@@ -15,7 +15,7 @@ RUN dotnet publish "src/EventPulseAI.API/EventPulseAI.API.csproj" -c Release -o 
 
 # Stage 2: Lightweight Alpine Runtime
 FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine AS final
-RUN apk add --no-cache font-noto
+RUN apk add --no-cache font-noto font-dejavu
 WORKDIR /app
 EXPOSE 8080
 ENV ASPNETCORE_URLS="http://+:8080"

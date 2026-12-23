@@ -24,7 +24,6 @@ namespace EventPulseAI.Infrastructure.Notifications
         {
             // Configure QuestPDF Community License (Free for personal/portfolio & <$1M revenue)
             QuestPDF.Settings.License = LicenseType.Community;
-            _ = TicketFontFamily.Value;
 
             var secret = configuration["Security:QrSigningSecret"]
                 ?? "EventPulse-Default-Fallback-Secret-2026!";
@@ -59,26 +58,34 @@ namespace EventPulseAI.Infrastructure.Notifications
             var fontDirectory = OperatingSystem.IsWindows()
                 ? Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
                 : "/usr/share/fonts";
-            var fontFiles = Directory.Exists(fontDirectory)
-                ? Directory.EnumerateFiles(fontDirectory, "*", SearchOption.AllDirectories)
-                    .Where(path => (path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) ||
-                                    path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase)) &&
-                                   (OperatingSystem.IsWindows()
-                                       ? Path.GetFileName(path).StartsWith("arial", StringComparison.OrdinalIgnoreCase)
-                                       : Path.GetFileName(path).Contains("arabic", StringComparison.OrdinalIgnoreCase)))
-                    .ToList()
-                : new List<string>();
+            if (!Directory.Exists(fontDirectory))
+                return OperatingSystem.IsWindows() ? "Arial" : "Lato";
 
-            foreach (var fontFile in fontFiles)
+            var fontFiles = Directory.EnumerateFiles(fontDirectory, "*", SearchOption.AllDirectories)
+                .Where(path => path.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) ||
+                               path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var family = OperatingSystem.IsWindows() ? "Arial" : "DejaVu Sans";
+            var arabicFontFiles = OperatingSystem.IsWindows()
+                ? fontFiles.Where(path => Path.GetFileName(path).StartsWith("arial", StringComparison.OrdinalIgnoreCase)).ToList()
+                : fontFiles.Where(path => Path.GetFileName(path).StartsWith("DejaVuSans", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            if (arabicFontFiles.Count == 0 && !OperatingSystem.IsWindows())
+            {
+                arabicFontFiles = fontFiles
+                    .Where(path => Path.GetFileName(path).Contains("arabic", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                family = "Noto Sans Arabic";
+            }
+
+            foreach (var fontFile in arabicFontFiles)
             {
                 using var stream = File.OpenRead(fontFile);
                 FontManager.RegisterFont(stream);
             }
 
-            if (fontFiles.Count == 0)
-                throw new InvalidOperationException("An Arabic-capable font is required to generate ticket PDFs.");
-
-            return OperatingSystem.IsWindows() ? "Arial" : "Noto Sans Arabic";
+            return arabicFontFiles.Count > 0 ? family : OperatingSystem.IsWindows() ? "Arial" : "Lato";
         }
 
         public byte[] GenerateTicketPdf(Ticket ticket, Event ev, Seat seat, Booking booking)
